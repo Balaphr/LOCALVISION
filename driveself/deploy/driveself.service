@@ -1,0 +1,22 @@
+[Unit]
+Description=DriveSelf Photo & Video Cloud Drive (balasoftware.com/driveself)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/driveself
+ExecStart=/usr/bin/node /var/www/driveself/server/index.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3046
+Environment=BASE_PATH=/driveself
+Environment=SUBPATH_ONLY=true
+Environment=DATA_DIR=/var/www/driveself/data
+# Environment=DRIVESELF_VAULT_KEY=replace-with-64-hex-chars
+
+[Install]
+WantedBy=multi-user.target

@@ -14,3 +14,10 @@ dist/
 bridge/.env
 bridge/*.log
 bridge/.cloudflared/
+
+# DriveSelf — isolated app at https://balasoftware.com/driveself/ (additive, never touches root site)
+driveself/data/store.json
+driveself/data/.vault.key
+driveself/node_modules/
+driveself/dist/
+driveself/.env
