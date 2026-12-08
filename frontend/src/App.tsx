@@ -80,6 +80,14 @@ export default function App() {
 
   useEffect(() => { if (user) void refresh(); }, [user]);
 
+  // DriveSelf is a separate app — open it directly in a new tab when its nav icon is clicked
+  useEffect(() => {
+    if (page === "driveself") {
+      window.open("https://balasoftware.in/driveself/", "_blank");
+      setPage("dashboard");
+    }
+  }, [page]);
+
   const canWrite = (roleRank[user?.role ?? ""] ?? 0) >= roleRank.operator;
   const canManageUsers = user?.role === "admin";
   const denyWrite = () => {
@@ -136,6 +144,7 @@ export default function App() {
     : page === "integrations" ? <IntegrationsPage canWrite={canWrite} />
     : page === "settings" ? <AccountSettings user={user} canManageUsers={canManageUsers} onLogout={async () => { try { await authApi.logout(); } finally { setUser(null); setPage("dashboard"); } }} />
     : page === "system" ? (user.role === "admin" ? <SystemPage role={user.role} /> : <PlaceholderPage title="System monitoring restricted" description="Only administrators can view global activity, camera, recording, and storage reports." />)
+    : page === "driveself" ? null
     : <PlaceholderPage title={labels[page]?.[0] ?? page} description={labels[page]?.[1] ?? "This area is ready for the next implementation phase."} />;
 
     return <div className="app"><Sidebar active={page} role={user.role} onNavigate={setPage} /><main className="main">
