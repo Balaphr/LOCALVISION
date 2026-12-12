@@ -16,7 +16,7 @@ import { HeatmapPage } from "./pages/HeatmapPage";
 import { AlertsPage } from "./pages/AlertsPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { SystemPage } from "./pages/SystemPage";
-import { DriveSelfPage } from "./pages/DriveSelfPage";
+import { RemoteDeskPage } from "./pages/RemoteDeskPage";
 import { LandingPage } from "./pages/LandingPage";
 import { AccountSettings } from "./pages/AccountSettings";
 import { SharingPage } from "./pages/SharingPage";
@@ -36,7 +36,7 @@ export default function App() {
   const [showLanding, setShowLanding] = useState(true);
   const [page, setPage] = useState<string>(() => {
     const persisted = localStorage.getItem("page");
-    return persisted ? String(persisted) : "dashboard";
+    return persisted && persisted !== "driveself" ? String(persisted) : "dashboard";
   });
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [formOpen, setFormOpen] = useState(false);
@@ -123,6 +123,7 @@ export default function App() {
   if (showLanding || !user) return <LandingPage onAuthenticated={nextUser => { setUser(nextUser); setPage("dashboard"); setShowLanding(false); }} />;
 
   const content = page === "dashboard" ? <Dashboard cameras={cameras} user={user} />
+    : page === "remote" ? <RemoteDeskPage cameras={cameras} onNavigate={setPage} />
     : page === "live" ? <LivePage cameras={cameras} detections={detections} />
     : page === "cameras" ? <CamerasPage cameras={cameras} canWrite={canWrite} onAdd={() => { if (!canWrite) return denyWrite(); setEditing(null); setFormOpen(true); }} onEdit={camera => { if (!canWrite) return denyWrite(); setEditing(camera); setFormOpen(true); }} onDelete={remove} />
     : page === "recordings" ? <RecordingsPage cameras={cameras} />
@@ -137,7 +138,6 @@ export default function App() {
     : page === "integrations" ? <IntegrationsPage canWrite={canWrite} />
     : page === "settings" ? <AccountSettings user={user} canManageUsers={canManageUsers} onLogout={async () => { try { await authApi.logout(); } finally { setUser(null); setPage("dashboard"); } }} />
     : page === "system" ? (user.role === "admin" ? <SystemPage role={user.role} /> : <PlaceholderPage title="System monitoring restricted" description="Only administrators can view global activity, camera, recording, and storage reports." />)
-    : page === "driveself" ? <DriveSelfPage />
     : <PlaceholderPage title={labels[page]?.[0] ?? page} description={labels[page]?.[1] ?? "This area is ready for the next implementation phase."} />;
 
     return <div className="app"><Sidebar active={page} role={user.role} onNavigate={setPage} /><main className="main">

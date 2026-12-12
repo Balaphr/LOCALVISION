@@ -7,6 +7,10 @@ LocalVision runs entirely on Cloudflare: the React frontend is served as Worker 
 - Sign in, sessions, password change, guest mode, users and roles
 - Cameras, zones, shares, integrations, storage server configuration
 - Events, detections, alerts, audit logs, settings and health endpoints
+- **Public workspace gateway** — an animated two-site launch screen before sign-in. LocalVision opens its login page; SwiftDisk opens the photo & video drive in a new tab.
+- **Authenticated dashboard** — a SwiftDisk quick-launch card stays visible at the top after sign-in, opening DriveSelf in a new tab.
+- **Remote Desk (AnyDesk-style)** — your 9-digit Address, connect by partner ID, WebRTC screen sharing (`getDisplayMedia`), chat, chunked file transfer, remote mouse/keyboard events, quality control, unattended-access password, session log, and a manual SDP panel for other devices. Same-browser tabs connect via `BroadcastChannel` signaling; cross-device needs a manual SDP exchange (a Durable Object signaling server is the next step for fully automatic cross-device connect).
+- **SwiftDisk (DriveSelf)** — separate photo & video cloud drive at `balasoftware.in/driveself/`, launched from the public gateway.
 
 Live camera video, RTSP/ONVIF probing, ffmpeg recording, local media files and AI inference need hardware on your network, so those endpoints return a clear "unavailable in the Cloudflare-only deployment" response. They cannot run on Cloudflare Workers.
 
