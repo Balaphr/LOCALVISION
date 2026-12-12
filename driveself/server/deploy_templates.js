@@ -1,11 +1,13 @@
 /**
- * Production subpath-isolated deployment templates for https://balasoftware.com/driveself
- * Isolated on 127.0.0.1:3046 — never touches any existing site running at https://balasoftware.com/
+ * DriveSelf deployment templates for the public path https://balasoftware.in/driveself
+ * The Node service listens privately on 127.0.0.1:3046 and must be published through a separate
+ * HTTPS origin hostname configured as DRIVESELF_ORIGIN. Do not use balasoftware.in as the origin.
  */
 
 export function getDeployTemplates() {
-  const nginx = `# DriveSelf — Additive Nginx Location Block for https://balasoftware.com/driveself
-# Paste INSIDE your existing server { ... } block for balasoftware.com (do NOT overwrite location /).
+  const nginx = `# DriveSelf origin — Nginx Location Block for the dedicated hostname configured as DRIVESELF_ORIGIN.
+# Paste inside that origin's HTTPS server { ... } block, NOT the balasoftware.in public-site vhost.
+# Configured origin hostname: driveself.balasoftware.in (route it to this service before enabling the Worker proxy).
 # Uses ^~ prefix priority so root regexes cannot hijack /driveself/ assets or API calls.
 
 location = /driveself {
@@ -33,9 +35,10 @@ location ^~ /driveself/ {
 }
 `;
 
-  const apache = `# DriveSelf — Additive Apache VirtualHost Snippet for https://balasoftware.com/driveself
+  const apache = `# DriveSelf origin — Apache VirtualHost snippet for the dedicated hostname configured as DRIVESELF_ORIGIN.
 # Enable required modules: sudo a2enmod proxy proxy_http headers rewrite
-# Paste inside <VirtualHost *:443> for balasoftware.com BEFORE any catch-all root rule.
+# Paste inside that origin's <VirtualHost *:443>, NOT the balasoftware.in public-site vhost.
+# Configured origin hostname: driveself.balasoftware.in (route it to this service before enabling the Worker proxy).
 
 RedirectMatch 301 ^/driveself$ /driveself/
 
@@ -75,7 +78,7 @@ LimitRequestBody 0
 `;
 
   const systemd = `[Unit]
-Description=DriveSelf Photo & Video Cloud Drive (balasoftware.com/driveself)
+Description=DriveSelf Photo & Video Cloud Drive (balasoftware.in/driveself)
 After=network.target
 
 [Service]
@@ -114,7 +117,7 @@ set -euo pipefail
 
 APP_DIR="\${1:-/var/www/driveself}"
 echo "==> Installing DriveSelf into \${APP_DIR} (subpath /driveself, port 3046)"
-echo "    Safe mode: will NOT touch your existing site at https://balasoftware.com/"
+echo "    Safe mode: does not modify the public balasoftware.in Worker/site or create an origin hostname."
 
 mkdir -p "\${APP_DIR}"
 cp -a . "\${APP_DIR}/"
@@ -143,7 +146,8 @@ else
 fi
 
 echo ""
-echo "==> Next step: Add deploy/nginx-driveself.conf inside your existing balasoftware.com server {} block:"
+echo "==> Next: configure a dedicated HTTPS origin hostname (not balasoftware.in) to reach this service."
+echo "    If using Nginx, add deploy/nginx-driveself.conf to that origin hostname's server {} block:"
 echo "    sudo nginx -t && sudo systemctl reload nginx"
 echo "==> Verify: curl -I http://127.0.0.1:3046/driveself/api/health"
 `;

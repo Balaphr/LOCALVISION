@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIR="${1:-/var/www/driveself}"
 echo "==> Installing DriveSelf into ${APP_DIR} (subpath /driveself, port 3046)"
-echo "    Safe mode: will NOT touch your existing site at https://balasoftware.com/"
+echo "    Safe mode: does not modify the public balasoftware.in Worker/site or create an origin hostname."
 
 mkdir -p "${APP_DIR}"
 cp -a . "${APP_DIR}/"
@@ -32,6 +32,7 @@ else
 fi
 
 echo ""
-echo "==> Next step: Add deploy/nginx-driveself.conf inside your existing balasoftware.com server {} block:"
+echo "==> Next: configure a dedicated HTTPS origin hostname (not balasoftware.in) to reach this service."
+echo "    If using Nginx, add deploy/nginx-driveself.conf to that origin hostname's server {} block:"
 echo "    sudo nginx -t && sudo systemctl reload nginx"
 echo "==> Verify: curl -I http://127.0.0.1:3046/driveself/api/health"

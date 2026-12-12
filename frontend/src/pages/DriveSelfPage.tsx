@@ -8,7 +8,7 @@ export function DriveSelfPage() {
   };
 
   const copyCredentials = () => {
-    navigator.clipboard.writeText("admin@balasoftware.com\nadmin1234");
+    navigator.clipboard.writeText("admin@balasoftware.in\nadmin1234");
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -46,7 +46,7 @@ export function DriveSelfPage() {
           </button>
         </div>
         <div className="drive-self-credentials" style={{ marginTop: "10px", padding: "12px", border: "1px solid var(--line)", borderRadius: "6px", background: "#0c1518", fontFamily: "'DM Mono',monospace", fontSize: "12px", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "4px" }}>
-          <div><b style={{ color: "var(--text)" }}>Email:</b> admin@balasoftware.com</div>
+          <div><b style={{ color: "var(--text)" }}>Email:</b> admin@balasoftware.in</div>
           <div><b style={{ color: "var(--text)" }}>Password:</b> admin1234</div>
           <div style={{ color: "var(--muted)", fontSize: "11px", marginTop: "6px" }}>Default admin · change password on first login · separate from LocalVision account</div>
         </div>

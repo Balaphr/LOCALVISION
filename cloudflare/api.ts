@@ -14,6 +14,7 @@ export interface Env {
   SECRET_KEY?: string;
   MEDIA_BRIDGE_URL?: string;
   MEDIA_BRIDGE_TOKEN?: string;
+  DRIVESELF_ORIGIN?: string;
 }
 
 const json = (data: any, status = 200, headers: Record<string, string> = {}) =>

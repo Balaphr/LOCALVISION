@@ -1,6 +1,6 @@
 # LocalVision
 
-LocalVision runs entirely on Cloudflare: the React frontend is served as Worker assets, the API is a Cloudflare Worker, and all data lives in a D1 database. There is no local server, no Ubuntu VM, no tunnel, no port forwarding, and no proxy to keep online.
+LocalVision runs on Cloudflare: the React frontend is served as Worker assets, the API is a Cloudflare Worker, and LocalVision data lives in D1. The separate SwiftDisk/DriveSelf service runs at its configured upstream; the LocalVision Worker can proxy its `/driveself/*` path, but that upstream service must remain deployed and available.
 
 ## What works in the cloud
 
@@ -10,7 +10,7 @@ LocalVision runs entirely on Cloudflare: the React frontend is served as Worker 
 - **Public workspace gateway** — an animated two-site launch screen before sign-in. LocalVision opens its login page; SwiftDisk opens the photo & video drive in a new tab.
 - **Authenticated dashboard** — a SwiftDisk quick-launch card stays visible at the top after sign-in, opening DriveSelf in a new tab.
 - **Remote Desk (AnyDesk-style)** — your 9-digit Address, connect by partner ID, WebRTC screen sharing (`getDisplayMedia`), chat, chunked file transfer, remote mouse/keyboard events, quality control, unattended-access password, session log, and a manual SDP panel for other devices. Same-browser tabs connect via `BroadcastChannel` signaling; cross-device needs a manual SDP exchange (a Durable Object signaling server is the next step for fully automatic cross-device connect).
-- **SwiftDisk (DriveSelf)** — separate photo & video cloud drive at `balasoftware.in/driveself/`, launched from the public gateway.
+- **SwiftDisk (DriveSelf)** — public entry at `https://balasoftware.in/driveself/`, launched from the public gateway and logged-in dashboard. The LocalVision Worker proxies this path to `https://driveself.balasoftware.in` (`DRIVESELF_ORIGIN`), which must be routed separately to the DriveSelf Node service on port `3046`; this setting alone does not create DNS, a tunnel, or a backend. Do not route the origin hostname back to the LocalVision Worker. Before exposing the service, enable DriveSelf login and replace its demo password; see `driveself/DEPLOY_BALASOFTWARE_DRIVESELF.md`.
 
 Live camera video, RTSP/ONVIF probing, ffmpeg recording, local media files and AI inference need hardware on your network, so those endpoints return a clear "unavailable in the Cloudflare-only deployment" response. They cannot run on Cloudflare Workers.
 

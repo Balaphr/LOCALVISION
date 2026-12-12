@@ -9,7 +9,7 @@ watch_dir = "frontend"
 [assets]
 directory = "./frontend/dist"
 binding = "ASSETS"
-run_worker_first = ["/api", "/api/*", "/health", "/ready"]
+run_worker_first = ["/api", "/api/*", "/health", "/ready", "/driveself", "/driveself/*"]
 not_found_handling = "single-page-application"
 
 [[d1_databases]]
@@ -26,3 +26,5 @@ ADMIN_USERNAME = "admin"
 SESSION_HOURS = "24"
 ALLOW_GUEST_MODE = "false"
 MEDIA_BRIDGE_URL = "https://media.balasoftware.in"
+# Separate DriveSelf origin; this hostname must be routed directly to the Node service, not this Worker.
+DRIVESELF_ORIGIN = "https://driveself.balasoftware.in"

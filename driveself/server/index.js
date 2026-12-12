@@ -1,5 +1,5 @@
 /**
- * DriveSelf Express Server — Subpath Isolated for https://balasoftware.com/driveself
+ * DriveSelf Express Server — Subpath Isolated for https://balasoftware.in/driveself
  * - Dual-mounts at BASE_PATH (/driveself) + root (/) for sandbox preview
  * - Set SUBPATH_ONLY=true in production (127.0.0.1:3046) so root site stays untouched
  * - Unrestricted 4 MB binary chunked uploads + single-shot multipart + external API key upload
@@ -377,7 +377,7 @@ function buildApiRouter() {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
     const st = store.getState();
-    const targetEmail = (email || req.user?.email || 'admin@balasoftware.com').toLowerCase();
+    const targetEmail = (email || req.user?.email || 'admin@balasoftware.in').toLowerCase();
     const u = st.users.find((x) => x.email.toLowerCase() === targetEmail);
     if (!u) return res.status(404).json({ error: 'User not found' });
     u.passwordHash = hashPassword(String(newPassword));
@@ -640,7 +640,7 @@ function buildApiRouter() {
       views: 0,
       localAvailable: true,
       trashedAt: null,
-      uploadedBy: req.user?.email || 'admin@balasoftware.com',
+      uploadedBy: req.user?.email || 'admin@balasoftware.in',
       createdAt: new Date().toISOString(),
       cloud: { provider: 'local', status: 'local', key: null, url: null, error: null, syncedAt: null },
     };
@@ -703,7 +703,7 @@ function buildApiRouter() {
       views: 0,
       localAvailable: true,
       trashedAt: null,
-      uploadedBy: req.user?.email || 'admin@balasoftware.com',
+      uploadedBy: req.user?.email || 'admin@balasoftware.in',
       createdAt: new Date().toISOString(),
       cloud: { provider: 'local', status: 'local', key: null, url: null, error: null, syncedAt: null },
     };
@@ -1206,7 +1206,7 @@ const server = app.listen(PORT, HOST, () => {
   if (!SUBPATH_ONLY) {
     console.log(`[DriveSelf] Root preview dual-mount active on http://${HOST}:${PORT}/`);
   } else {
-    console.log(`[DriveSelf] SUBPATH_ONLY=true — root / untouched for balasoftware.com`);
+    console.log(`[DriveSelf] SUBPATH_ONLY=true — root / untouched on the dedicated DriveSelf origin`);
   }
   console.log(`[DriveSelf] Data directory: ${DATA_DIR} (${store.getState().media.length} media items)`);
 });

@@ -1,5 +1,5 @@
 [Unit]
-Description=DriveSelf Photo & Video Cloud Drive (balasoftware.com/driveself)
+Description=DriveSelf origin service for balasoftware.in/driveself
 After=network.target
 
 [Service]

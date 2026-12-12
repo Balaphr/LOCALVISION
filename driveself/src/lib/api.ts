@@ -1,6 +1,6 @@
 /**
- * Subpath-aware API helper for https://balasoftware.com/driveself
- * Works seamlessly both at /driveself/ (production Nginx) and / (sandbox preview)
+ * Subpath-aware API helper for https://balasoftware.in/driveself
+ * Works at the public /driveself/ entry (Worker proxy) and / (sandbox preview)
  */
 const TOKEN_KEY = 'driveself_auth_token';
 

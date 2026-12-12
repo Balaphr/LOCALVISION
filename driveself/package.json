@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "DriveSelf — Grand Animated Photo & Video Cloud Drive by Bala Software (https://balasoftware.com/driveself)",
+  "description": "DriveSelf — Grand Animated Photo & Video Cloud Drive by Bala Software (https://balasoftware.in/driveself)",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5174",
     "build": "vite build",

@@ -288,7 +288,7 @@ function buildSeedMedia(mediaDir, thumbsDir) {
       localAvailable: true,
       thumbAvailable: fs.existsSync(path.join(thumbsDir, d.thumbName)),
       trashedAt: null,
-      uploadedBy: 'admin@balasoftware.com',
+      uploadedBy: 'admin@balasoftware.in',
       cloud: {
         provider: 'local',
         status: 'local', // local | syncing | synced | error
@@ -320,7 +320,7 @@ export function createStore(dataDir) {
         brandName: 'DriveSelf',
         tagline: 'Cinema Photo & Video Cloud',
         company: 'Bala Software',
-        domain: 'https://balasoftware.com/driveself',
+        domain: 'https://balasoftware.in/driveself',
         accent: 'gold', // gold | violet | cyan | rose | emerald
         theme: 'obsidian', // obsidian | midnight | velvet | pearl
         animationLevel: 'ultra', // ultra | balanced | reduced
@@ -375,7 +375,7 @@ export function createStore(dataDir) {
         {
           id: 'usr-admin',
           name: 'Bala Admin',
-          email: 'admin@balasoftware.com',
+          email: 'admin@balasoftware.in',
           role: 'admin',
           passwordHash: hashPassword('admin1234'),
           createdAt: now,
