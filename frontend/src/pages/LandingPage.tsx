@@ -77,10 +77,70 @@ export function LandingPage({ onAuthenticated }: Props) {
         <div className="landing-nav-actions">
           <span className="landing-status"><i /> EDGE NODE ONLINE</span>
           <button className="landing-signin" onClick={openLogin}>
-            <span>Sign In</span><span className="signin-arrow">→</span>
+            <span>Open LocalVision</span><span className="signin-arrow">→</span>
           </button>
         </div>
       </nav>
+
+      <section className="workspace-gateway" aria-labelledby="workspace-gateway-title">
+        <div className="gateway-ambient gateway-ambient-one" aria-hidden="true" />
+        <div className="gateway-ambient gateway-ambient-two" aria-hidden="true" />
+        <div className="workspace-gateway-inner">
+          <div className="gateway-heading">
+            <span className="gateway-kicker"><i /> BALA SOFTWARE · DIGITAL WORKSPACES</span>
+            <h1 id="workspace-gateway-title">Choose your <span>workspace.</span></h1>
+            <p>Two distinct experiences. One simple place to begin.</p>
+          </div>
+
+          <div className="workspace-card-grid">
+            <button className="workspace-card workspace-card-local" onClick={openLogin} aria-label="Open LocalVision sign-in">
+              <span className="workspace-card-head">
+                <span className="workspace-card-tag">01 <i /> SECURITY &amp; AI</span>
+                <span className="workspace-card-status"><i /> LOCAL NODE</span>
+              </span>
+              <span className="workspace-art workspace-art-local" aria-hidden="true">
+                <span className="workspace-art-orbit orbit-a" />
+                <span className="workspace-art-orbit orbit-b" />
+                <span className="workspace-art-core"><AICameraLogo /></span>
+                <span className="workspace-art-signal signal-a" />
+                <span className="workspace-art-signal signal-b" />
+              </span>
+              <span className="workspace-card-copy">
+                <span className="workspace-card-title">LOCAL<span>VISION</span><b>AI</b></span>
+                <span className="workspace-card-description">Private video security, live cameras, and explainable local AI.</span>
+              </span>
+              <span className="workspace-card-foot">
+                <span className="workspace-card-launch">Enter LocalVision <b>→</b></span>
+                <span className="workspace-card-footnote">PRIVATE · LOCAL · SECURE</span>
+              </span>
+            </button>
+
+            <a className="workspace-card workspace-card-drive" href="https://balasoftware.in/driveself/" target="_blank" rel="noopener noreferrer" aria-label="Open SwiftDisk photo and video cloud drive in a new tab">
+              <span className="workspace-card-head">
+                <span className="workspace-card-tag">02 <i /> PHOTO &amp; VIDEO CLOUD</span>
+                <span className="workspace-card-status drive-status"><i /> YOUR MEDIA</span>
+              </span>
+              <span className="workspace-art workspace-art-drive" aria-hidden="true">
+                <span className="drive-art-orbit drive-orbit-a" />
+                <span className="drive-art-orbit drive-orbit-b" />
+                <span className="drive-art-stack stack-back" />
+                <span className="drive-art-stack stack-front"><b>S</b><i /></span>
+                <span className="drive-art-glint" />
+              </span>
+              <span className="workspace-card-copy">
+                <span className="workspace-card-title drive-title">Swift<span>Disk</span></span>
+                <span className="workspace-card-description">Grand animated photo &amp; video cloud drive by DriveSelf.</span>
+              </span>
+              <span className="workspace-card-foot">
+                <span className="workspace-card-launch">Open SwiftDisk <b>↗</b></span>
+                <span className="workspace-card-footnote">PHOTOS · VIDEOS · CLOUD</span>
+              </span>
+            </a>
+          </div>
+
+          <div className="gateway-footer"><span>SELECT A PLATFORM TO CONTINUE</span><span>01 / 02</span></div>
+        </div>
+      </section>
 
       <section className="landing-hero">
         <div className="landing-marquee" aria-hidden="true">
