@@ -305,7 +305,7 @@ export default function App() {
       }
 
       if (msg.type === 'incoming-call') {
-        setIncomingCall({
+        const call: IncomingCall = {
           sessionId: msg.sessionId,
           from: msg.from,
           fromName: msg.fromName || `Desk ${msg.from}`,
@@ -316,7 +316,20 @@ export default function App() {
           autoPrivacy: Boolean(msg.autoPrivacy),
           autoRecord: Boolean(msg.autoRecord),
           profileId: msg.profileId || 'default',
-        });
+        };
+        // AUTO-CONNECT: server already verified this caller (trusted Desk ID
+        // in Unattended settings, or correct unattended PIN). Skip the modal
+        // and go straight to the real-screen accept — no extra click, no
+        // demo fallback. Untrusted callers still get the confirm modal.
+        // NOTE: the browser's own Entire Screen/Window/Tab picker still
+        // appears (Chrome security, cannot be bypassed by any webpage).
+        // For zero-prompt unattended access use the native SwiftDesk Agent.
+        if (call.unattendedAuthorized && call.requestedMode !== 'screen_only') {
+          setIncomingCall(call);
+          queueMicrotask(() => void handleAcceptCall(ALL_PERMS_ON(), 'screen', call));
+        } else {
+          setIncomingCall(call);
+        }
         return;
       }
 
@@ -545,9 +558,13 @@ export default function App() {
     };
   }, [authRequiredGate, localDeskId, settings, user, stopHosting, notify]);
 
-  const handleAcceptCall = async (perms: PermissionSet, source: 'screen' | 'virtual') => {
-    if (!incomingCall) return;
-    const call = incomingCall;
+  const handleAcceptCall = async (
+    perms: PermissionSet,
+    source: 'screen' | 'virtual',
+    callOverride?: IncomingCall
+  ) => {
+    const call = callOverride || incomingCall;
+    if (!call) return;
     setIncomingCall(null);
 
     // Real Desk ID sessions MUST stream the host's actual screen

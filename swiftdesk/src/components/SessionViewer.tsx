@@ -579,12 +579,25 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     return () => clearInterval(iv);
   }, [session.status, session.kind, isRecording, qualityMode]);
 
-  // Keyboard listener when this session tab is active
+  // Keyboard capture: once the stage has been clicked (remoteFocus), EVERY
+  // key goes to the remote OS — Ctrl+R, Ctrl+T etc. included (they are remote
+  // shortcuts, not browser ones, while controlling). Only the viewer's own
+  // chat/search/password text boxes keep local typing. Ctrl+Alt+P stays the
+  // local privacy emergency toggle.
   useEffect(() => {
     if (!isActive || session.status !== 'connected') return;
-    const isTypingTarget = (target: EventTarget | null) => {
-      const tag = (target as HTMLElement)?.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target as HTMLElement)?.isContentEditable;
+    const isLocalTextBox = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName;
+      if (tag === 'SELECT') return true;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const t = (el.getAttribute('type') || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'range', 'button', 'submit', 'file'].includes(t);
+      }
+      return false;
     };
 
     const buildPayload = (e: KeyboardEvent, action: 'keydown' | 'keyup') => ({
@@ -599,7 +612,7 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (isLocalTextBox(e.target)) return;
 
       if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
@@ -609,35 +622,27 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
 
       if (!inputAllowed || annotating) return;
 
-      // Keep browser-level shortcuts (tab switching, devtools, page reload) but
-      // forward everything that belongs to the remote OS.
-      const browserCombo =
-        (e.metaKey || e.ctrlKey) && ['r', 't', 'w', 'n', 'l', 'd'].includes(e.key.toLowerCase());
-      if (browserCombo) return;
+      // Full remote capture: preventDefault for keys the browser would
+      // otherwise consume (scroll, tab-focus, form submit, backspace nav).
+      const remoteOwned =
+        session.kind === 'agent' ||
+        session.kind === 'peer' ||
+        e.key === 'Backspace' ||
+        e.key === 'Tab' ||
+        e.key === ' ' ||
+        e.key.startsWith('Arrow') ||
+        e.key === 'Delete';
+      if (remoteOwned) e.preventDefault();
 
       if (session.kind === 'demo' && engineRef.current) {
-        if (
-          e.key === 'Backspace' ||
-          e.key === 'Tab' ||
-          e.key === ' ' ||
-          e.key.startsWith('Arrow')
-        ) {
-          e.preventDefault();
-        }
         engineRef.current.handleKeyDown(e.key, e.ctrlKey, e.metaKey);
       } else {
-        if (
-          session.kind === 'agent' ||
-          ['Backspace', 'Tab', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
-        ) {
-          e.preventDefault();
-        }
         sendRemoteInputFast(buildPayload(e, 'keydown'));
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (isLocalTextBox(e.target)) return;
       if (!inputAllowed || annotating) return;
       if (session.kind === 'demo') return;
       sendRemoteInputFast(buildPayload(e, 'keyup'));
