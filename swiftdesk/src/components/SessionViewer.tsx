@@ -2011,7 +2011,7 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
                 : 'default',
             }}
           >
-            <div className="flex items-center justify-center min-h-full min-w-full" style={{ zoom }}>
+            <div className="relative flex items-center justify-center min-h-full min-w-full" style={{ zoom }}>
               {session.kind === 'peer' ? (
                 <video
                   ref={videoRef}

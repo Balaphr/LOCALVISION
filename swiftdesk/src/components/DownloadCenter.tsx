@@ -194,7 +194,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
   }, [httpBase, relayWsUrl, deskIdInput, pinInput, aliasInput]);
 
   useEffect(() => {
-    loadManifest();
+    // Debounced: the installer URLs follow the Desk ID / PIN fields, but there
+    // is no reason to hit the relay on every keystroke.
+    const timer = window.setTimeout(() => loadManifest(), 350);
+    return () => window.clearTimeout(timer);
   }, [loadManifest]);
 
   const copy = async (key: string, text: string) => {
