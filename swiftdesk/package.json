@@ -10,6 +10,8 @@
     "dev": "vite --host 0.0.0.0 --port 5175 --strictPort",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "agent": "python3 agent/swiftdesk_agent.py",
+    "check:agent": "python3 -m py_compile agent/swiftdesk_agent.py",
     "start": "node -e \"import('fs').then(fs=>{if(!fs.existsSync('dist/index.html')){import('child_process').then(cp=>cp.execSync('npm run build',{stdio:'inherit'}))}})\" && node server/index.js"
   },
   "dependencies": {

@@ -31,6 +31,10 @@ import {
   ChevronDown,
   Keyboard,
   RefreshCw,
+  Minus,
+  Plus,
+  DownloadCloud,
+  MonitorPlay,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -64,6 +68,7 @@ interface SessionViewerProps {
   onDisconnect: (tabId: string) => void;
   onRecordingSaved: (rec: RecordingItem) => void;
   onOpenRecordings: () => void;
+  onOpenDownload: () => void;
   onNotify: (
     title: string,
     description?: string,
@@ -87,6 +92,7 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
   onDisconnect,
   onRecordingSaved,
   onOpenRecordings,
+  onOpenDownload,
   onNotify,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -125,6 +131,7 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
   const [totalMonitors, setTotalMonitors] = useState(session.monitors || 1);
   const [qualityMode, setQualityMode] = useState<QualityMode>(settings.qualityMode || 'balanced');
   const [viewMode, setViewMode] = useState<ViewMode>(settings.viewMode || 'shrink');
+  const [zoom, setZoom] = useState(1);
   const [showRemoteCursor, setShowRemoteCursor] = useState(settings.showRemoteCursor);
   const [showHud, setShowHud] = useState(settings.showTelemetryHud);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -575,10 +582,24 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
   // Keyboard listener when this session tab is active
   useEffect(() => {
     if (!isActive || session.status !== 'connected') return;
+    const isTypingTarget = (target: EventTarget | null) => {
+      const tag = (target as HTMLElement)?.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target as HTMLElement)?.isContentEditable;
+    };
+
+    const buildPayload = (e: KeyboardEvent, action: 'keydown' | 'keyup') => ({
+      action,
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      repeat: e.repeat,
+    });
+
     const onKeyDown = (e: KeyboardEvent) => {
-      // Skip if user is typing in chat/folder input
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (isTypingTarget(e.target)) return;
 
       if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
@@ -588,27 +609,56 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
 
       if (!inputAllowed || annotating) return;
 
+      // Keep browser-level shortcuts (tab switching, devtools, page reload) but
+      // forward everything that belongs to the remote OS.
+      const browserCombo =
+        (e.metaKey || e.ctrlKey) && ['r', 't', 'w', 'n', 'l', 'd'].includes(e.key.toLowerCase());
+      if (browserCombo) return;
+
       if (session.kind === 'demo' && engineRef.current) {
         if (
           e.key === 'Backspace' ||
           e.key === 'Tab' ||
           e.key === ' ' ||
-          e.key.startsWith('Arrow') ||
-          ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')
+          e.key.startsWith('Arrow')
         ) {
           e.preventDefault();
         }
         engineRef.current.handleKeyDown(e.key, e.ctrlKey, e.metaKey);
       } else {
-        signaling.send({
-          type: 'remote-input',
-          to: session.remoteId,
-          payload: { action: 'keydown', key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey },
-        });
+        if (
+          session.kind === 'agent' ||
+          ['Backspace', 'Tab', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+        ) {
+          e.preventDefault();
+        }
+        sendRemoteInputFast(buildPayload(e, 'keydown'));
       }
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      if (!inputAllowed || annotating) return;
+      if (session.kind === 'demo') return;
+      sendRemoteInputFast(buildPayload(e, 'keyup'));
+    };
+
+    const onBlur = () => {
+      if (session.kind === 'demo') return;
+      // Release every modifier remotely so shortcuts never get stuck.
+      ['Control', 'Shift', 'Alt', 'Meta'].forEach((key) => {
+        sendRemoteInputFast({ action: 'keyup', key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
+      });
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [isActive, session.status, session.kind, session.remoteId, inputAllowed, annotating, privacyActive]);
 
   // Redraw whiteboard annotations
@@ -637,14 +687,41 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     if (activeStrokeRef.current) drawOne(activeStrokeRef.current);
   }, []);
 
-  // Normalize mouse event over stage target
+  // Normalize pointer position to the ACTUAL remote picture, not the element
+  // box. `object-contain` letterboxes the desktop inside the element, and a
+  // naive rect-based mapping would offset every click on non-matching aspect
+  // ratios (the classic "my clicks land in the wrong place" bug).
   const getNormalizedCoords = (e: React.PointerEvent) => {
-    const target =
-      session.kind === 'peer' ? videoRef.current : canvasRef.current;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    const target = session.kind === 'peer' ? video : canvas;
     if (!target) return { nx: 0.5, ny: 0.5 };
+
     const rect = target.getBoundingClientRect();
-    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+    const natW =
+      session.kind === 'peer'
+        ? (video?.videoWidth || 0)
+        : (canvas?.width || 0);
+    const natH =
+      session.kind === 'peer'
+        ? (video?.videoHeight || 0)
+        : (canvas?.height || 0);
+
+    let left = rect.left;
+    let top = rect.top;
+    let width = rect.width;
+    let height = rect.height;
+
+    if (natW > 0 && natH > 0 && viewMode !== 'stretch') {
+      const scale = Math.min(rect.width / natW, rect.height / natH);
+      width = natW * scale;
+      height = natH * scale;
+      left = rect.left + (rect.width - width) / 2;
+      top = rect.top + (rect.height - height) / 2;
+    }
+
+    const nx = Math.max(0, Math.min(1, (e.clientX - left) / Math.max(1, width)));
+    const ny = Math.max(0, Math.min(1, (e.clientY - top) / Math.max(1, height)));
     return { nx, ny };
   };
 
@@ -733,13 +810,15 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
   };
 
   const handleStageWheel = (e: React.WheelEvent) => {
-    if (session.kind === 'agent' && inputAllowed) {
-      signaling.send({
-        type: 'remote-input',
-        to: session.remoteId,
-        payload: { action: 'wheel', deltaY: e.deltaY },
-      });
-    }
+    if (!inputAllowed || annotating) return;
+    if (session.kind === 'demo') return;
+    // Ctrl/⌘ + wheel is the browser's own zoom — keep that local.
+    if (e.ctrlKey || e.metaKey) return;
+    sendRemoteInputFast({
+      action: 'wheel',
+      deltaY: e.deltaY,
+      deltaX: e.deltaX,
+    });
   };
 
   // -------------------------------------------------------------------------
@@ -1220,12 +1299,23 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     }
   };
 
+  // HopToDesk-style viewport sizing: fit (contain), 1:1 (native pixels) or
+  // fill (stretch). Zoom is applied with CSS `zoom`, which keeps scrollbars and
+  // pointer mapping correct (a transform would clip instead of scrolling).
   const stageFitClass =
     viewMode === 'stretch'
       ? 'w-full h-full object-fill'
       : viewMode === 'original'
-      ? 'max-w-none'
+      ? 'max-w-none max-h-none'
       : 'max-w-full max-h-full object-contain';
+
+  const clampZoom = (next: number) => Math.min(3, Math.max(0.5, Math.round(next * 100) / 100));
+  const kindLabel =
+    session.kind === 'agent'
+      ? 'Installed agent'
+      : session.kind === 'peer'
+      ? 'Browser share'
+      : 'Demo desktop';
 
   return (
     <div
@@ -1747,7 +1837,7 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         {/* Remote Desktop Canvas/Video Stage */}
         <div
-          className="flex-1 remote-stage-bg relative flex items-center justify-center overflow-auto"
+          className="flex-1 remote-stage-bg relative flex flex-col min-w-0 min-h-0 overflow-hidden"
           onClick={() => setOpenMenu(null)}
         >
           {/* Connecting / Error Overlay */}
@@ -1797,39 +1887,157 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
             </div>
           )}
 
-          {/* Render Surface */}
+          {/* Desktop window chrome — device identity + fit/zoom (no call-style card) */}
+          <div className="h-8 px-3 bg-[#0d1119] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 text-[10.5px] z-10">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  session.status === 'connected' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              <MonitorPlay className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span className="font-semibold text-slate-200 truncate">{session.remoteName}</span>
+              <span className="hidden sm:inline font-mono text-slate-500">
+                {formatDeskId(session.remoteId)}
+              </span>
+              <span
+                className={`hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                  session.kind === 'agent'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : session.kind === 'peer'
+                    ? 'bg-amber-500/15 text-amber-300'
+                    : 'bg-sky-500/15 text-sky-300'
+                }`}
+              >
+                {session.kind === 'agent' ? (
+                  <ShieldCheck className="w-3 h-3" />
+                ) : session.kind === 'peer' ? (
+                  <Eye className="w-3 h-3" />
+                ) : (
+                  <Monitor className="w-3 h-3" />
+                )}
+                {kindLabel}
+              </span>
+              {totalMonitors > 1 && (
+                <span className="hidden md:inline text-slate-500">
+                  · Display {monitor}/{totalMonitors}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="hidden sm:flex items-center rounded-md bg-white/5 border border-white/10 p-0.5">
+                {(
+                  [
+                    ['shrink', 'Fit'],
+                    ['original', '1:1'],
+                    ['stretch', 'Fill'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    onClick={() => setViewMode(mode)}
+                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold transition-colors ${
+                      viewMode === mode
+                        ? 'bg-white/20 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                    title={mode === 'shrink' ? 'Scale to fit window' : mode === 'original' ? 'Native resolution (scrollable)' : 'Stretch to fill'}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center rounded-md bg-white/5 border border-white/10">
+                <button
+                  onClick={() => setZoom((z) => clampZoom(z - 0.1))}
+                  className="px-1 py-0.5 text-slate-300 hover:text-white"
+                  title="Zoom out"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => setZoom(1)}
+                  className="px-1 min-w-[34px] text-center font-mono text-[9.5px] text-slate-300 hover:text-white"
+                  title="Reset zoom"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  onClick={() => setZoom((z) => clampZoom(z + 0.1))}
+                  className="px-1 py-0.5 text-slate-300 hover:text-white"
+                  title="Zoom in"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Browser-share sessions are temporary by nature — steer to the agent */}
+          {session.kind === 'peer' && (
+            <div className="px-3 py-1.5 bg-amber-500/10 border-b border-amber-500/25 flex items-center justify-between gap-2 text-[10.5px] text-amber-200 shrink-0">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  Temporary browser screen-share: it ends when that tab closes and the browser
+                  shows its own sharing bar.
+                </span>
+              </span>
+              <button
+                onClick={onOpenDownload}
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] hover:bg-amber-300"
+              >
+                <DownloadCloud className="w-3 h-3" />
+                Install agent for 24/7 access
+              </button>
+            </div>
+          )}
+
+          {/* True remote desktop surface (windowed, letterboxed, zoomable) */}
           <div
-            className="relative flex items-center justify-center w-full h-full p-2"
+            className="relative flex-1 min-h-0 min-w-0 overflow-auto bg-[#04060a]"
             onPointerDown={handleStagePointerDown}
             onPointerMove={handleStagePointerMove}
             onPointerUp={handleStagePointerUp}
+            onPointerCancel={handleStagePointerUp}
             onWheel={handleStageWheel}
             onContextMenu={(e) => e.preventDefault()}
-            style={{ cursor: annotating ? 'crosshair' : session.kind === 'demo' && showRemoteCursor ? 'none' : 'default' }}
+            style={{
+              touchAction: 'none',
+              cursor: annotating
+                ? 'crosshair'
+                : showRemoteCursor && (session.kind === 'agent' || session.kind === 'demo')
+                ? 'none'
+                : 'default',
+            }}
           >
-            {session.kind === 'peer' ? (
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                className={`${stageFitClass} rounded-lg shadow-2xl border border-white/10 bg-black`}
-              />
-            ) : (
+            <div className="flex items-center justify-center min-h-full min-w-full" style={{ zoom }}>
+              {session.kind === 'peer' ? (
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  className={`${stageFitClass} block bg-black`}
+                  style={{ margin: 'auto' }}
+                />
+              ) : (
+                <canvas
+                  ref={canvasRef}
+                  width={1280}
+                  height={720}
+                  className={`${stageFitClass} block bg-[#0b101b]`}
+                  style={{ margin: 'auto' }}
+                />
+              )}
+
+              {/* Transparent Whiteboard Annotation Overlay */}
               <canvas
-                ref={canvasRef}
+                ref={annotCanvasRef}
                 width={1280}
                 height={720}
-                className={`${stageFitClass} rounded-lg shadow-2xl border border-white/10 bg-[#0b101b]`}
+                className="pointer-events-none absolute inset-0 w-full h-full"
               />
-            )}
-
-            {/* Transparent Whiteboard Annotation Overlay */}
-            <canvas
-              ref={annotCanvasRef}
-              width={1280}
-              height={720}
-              className="pointer-events-none absolute inset-2 w-[calc(100%-1rem)] h-[calc(100%-1rem)] object-contain"
-            />
+            </div>
           </div>
 
           {/* Whiteboard Floating Palette */}

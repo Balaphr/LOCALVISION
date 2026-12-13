@@ -19,6 +19,9 @@ export default defineConfig({
     proxy: {
       '/swiftdesk/api': { target: BACKEND, changeOrigin: true },
       '/swiftdesk/ws': { target: 'ws://127.0.0.1:3045', ws: true },
+      // Root-path development (and sandbox previews) hit the same backend.
+      '/api': { target: BACKEND, changeOrigin: true },
+      '/ws': { target: 'ws://127.0.0.1:3045', ws: true },
     },
   },
   build: {

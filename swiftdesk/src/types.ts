@@ -4,6 +4,7 @@ export type NavSection =
   | 'unattended'
   | 'recordings'
   | 'files'
+  | 'download'
   | 'agent'
   | 'settings';
 

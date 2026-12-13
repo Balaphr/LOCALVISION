@@ -69,6 +69,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     { id: 'files', label: t(lang, 'fileTransfer'), icon: FolderSync },
     {
+      id: 'download',
+      label: t(lang, 'downloadCenter'),
+      icon: Download,
+      badge: 'NEW',
+      badgeTone: 'emerald',
+    },
+    {
       id: 'agent',
       label: t(lang, 'nativeAgent'),
       icon: Download,
