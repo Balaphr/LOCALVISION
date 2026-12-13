@@ -243,3 +243,5 @@ npm run deploy:swiftdesk-proxy
 - Permissions default already full-access (audio/input/clipboard/files/privacy/record/whiteboard ON) — modal-la toggle panni adjust pannalam.
 
 **Verify:** Hard refresh → Relay Online → connect `901 442 810` (demo, no prompt) or 2nd Peer Tab → Accept (no Entire Screen picker) → smooth 60fps session.
+
+> ⚠️ CORRECTION (2026-12-13): Virtual-first default was WRONG for real Desk IDs — operator saw the demo desktop instead of the target's real screen. Fixed screen-first: host primary = Share My Screen (`getDisplayMedia`, browser Entire Screen/Window/Tab picker is mandatory), picker-cancel = reject (no silent virtual fallback), virtual demo = explicit secondary test mode. Demo IDs (901…) still show sandbox canvas by design. Caller shows "Live real screen" vs "Virtual demo stream" toast from `sharedSource`.

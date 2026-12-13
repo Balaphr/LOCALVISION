@@ -539,9 +539,10 @@ export default function App() {
     const call = incomingCall;
     setIncomingCall(null);
 
-    // Screen (real OS capture) is OPT-IN only. If the user picks it but the
-    // browser picker is cancelled / unavailable, fall back to the virtual
-    // canvas so the session still starts — never dead-end on a picker cancel.
+    // Real Desk ID sessions MUST stream the host's actual screen
+    // (getDisplayMedia). Virtual canvas is an explicit demo-test mode only —
+    // never a silent fallback, otherwise the operator sees a demo desktop
+    // instead of the target device. Picker cancel => reject the call.
     const startVirtualStream = (): MediaStream => {
       const cv = document.createElement('canvas');
       cv.width = 1280;
@@ -577,26 +578,24 @@ export default function App() {
     try {
       let stream: MediaStream;
       let usedSource: 'virtual' | 'screen' = 'virtual';
-      if (source === 'screen' && navigator.mediaDevices?.getDisplayMedia) {
-        try {
-          stream = await navigator.mediaDevices.getDisplayMedia({
-            video: {
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
-              frameRate: { ideal: 60, max: 60 },
-            },
-            audio: perms.audio,
-          });
-          usedSource = 'screen';
-        } catch {
-          // Picker cancelled / denied / not allowed — session still starts virtual.
-          stream = startVirtualStream();
-          notify(
-            'Real screen not shared',
-            'Started with virtual desktop instead — no permission needed. Share real screen anytime from Settings.',
-            'info'
+      if (source === 'screen') {
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+          throw new Error(
+            'Screen capture is not available in this browser/context. Use Chrome/Edge on HTTPS, or the native SwiftDesk Agent for unattended machines.'
           );
         }
+        // Browser forces source choice (Entire Screen / Window / Tab) — that
+        // IS the permission step for real capture. No virtual fallback here:
+        // cancelling must reject, never silently stream a demo desktop.
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 60, max: 60 },
+          },
+          audio: perms.audio,
+        });
+        usedSource = 'screen';
       } else {
         stream = startVirtualStream();
       }
@@ -622,6 +621,7 @@ export default function App() {
         to: call.from,
         sessionId: call.sessionId,
         mode: 'peer',
+        sharedSource: usedSource,
         monitors: 1,
         permissions: granted,
         autoPrivacy: Boolean(call.autoPrivacy && granted.privacyMode),

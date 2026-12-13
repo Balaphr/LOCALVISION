@@ -401,6 +401,15 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
           setPrivacyActive(true);
         }
         onUpdateSession(session.tabId, { status: 'connected' });
+        if (msg.mode === 'peer') {
+          onNotify(
+            msg.sharedSource === 'screen' ? 'Live real screen' : 'Virtual demo stream',
+            msg.sharedSource === 'screen'
+              ? `${session.remoteName} is sharing its actual screen.`
+              : `${session.remoteName} accepted with the virtual demo desktop (not its real screen).`,
+            msg.sharedSource === 'screen' ? 'success' : 'warning'
+          );
+        }
         api.touchDevice(session.remoteId, {
           name: session.remoteName,
           alias: session.remoteAlias,

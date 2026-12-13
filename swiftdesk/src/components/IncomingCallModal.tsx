@@ -158,15 +158,17 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
 
           {/* Action Buttons */}
           <div className="space-y-2 pt-1">
-            {/* PRIMARY: virtual canvas — instant session, NO OS screen picker.
-                Real OS screen share is opt-in below (browser forces Entire Screen/Window/Tab choice). */}
+            {/* PRIMARY: real screen — Desk ID sessions MUST show the target's
+                actual screen. Browser picker (Entire Screen / Window / Tab)
+                is unavoidable for real capture; user picks the source there.
+                Virtual demo canvas stays as an explicit secondary test mode. */}
             <div className="flex gap-2">
               <button
-                onClick={() => onAccept(perms, 'virtual')}
+                onClick={() => onAccept(perms, 'screen')}
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors"
               >
                 <Check className="w-4 h-4" />
-                <span>Accept — Start Session</span>
+                <span>Accept &amp; Share My Screen</span>
               </button>
               <button
                 onClick={onReject}
@@ -176,16 +178,16 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
               </button>
             </div>
             <button
-              onClick={() => onAccept(perms, 'screen')}
+              onClick={() => onAccept(perms, 'virtual')}
               className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11.5px] font-medium text-slate-600 dark:text-slate-300 transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5 text-brand-500" />
-              <span>Share my real screen instead (browser will ask: Entire Screen / Window / Tab)</span>
+              <span>Demo test only: virtual desktop (operator sees demo, NOT your real screen)</span>
             </button>
             <p className="text-[11px] leading-snug text-slate-400 dark:text-slate-500">
-              Default streams a secure virtual desktop — no screen permission needed. Choose “real screen”
-              only when the operator must see your actual apps; you’ll pick Entire Screen, Window, or Tab,
-              and can stop sharing anytime.
+              Real-screen share: the browser will ask you to pick Entire Screen, Window, or Tab —
+              choose Entire Screen for the full desktop. Demo IDs (901 442 810…) always show the
+              sandbox workstation.
             </p>
           </div>
         </div>
