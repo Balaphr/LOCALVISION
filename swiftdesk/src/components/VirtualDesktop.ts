@@ -39,7 +39,8 @@ export class VirtualDesktopEngine {
 
   private rafId: number | null = null;
   private lastFrameTime = 0;
-  private frameInterval = 1000 / 30;
+  // 60fps render throttle (matches canvas.captureStream(60) on the host path).
+  private frameInterval = 1000 / 60;
   private tick = 0;
   private renderScale = 1;
 

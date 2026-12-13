@@ -30,9 +30,25 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
   onAccept,
   onReject,
 }) => {
-  const [perms, setPerms] = useState<PermissionSet>({
-    ...initialPermissions,
-    keyboardMouse: call.requestedMode !== 'screen_only' && initialPermissions.keyboardMouse,
+  // All WebRTC permissions enabled by default (screen_only session mode is
+  // the sole exception: keyboardMouse stays OFF there). Host can still
+  // untoggle any item before accepting.
+  const [perms, setPerms] = useState<PermissionSet>(() => {
+    const base: PermissionSet = {
+      audio: true,
+      keyboardMouse: true,
+      clipboard: true,
+      fileManager: true,
+      privacyMode: true,
+      recordSession: true,
+      lockOnEnd: true,
+      blockUserInput: true,
+      whiteboard: true,
+    };
+    const merged: PermissionSet = { ...base, ...initialPermissions };
+    if (call.requestedMode === 'screen_only') merged.keyboardMouse = false;
+    else Object.assign(merged, base);
+    return merged;
   });
 
   const toggle = (k: keyof PermissionSet) => {
@@ -142,13 +158,15 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
 
           {/* Action Buttons */}
           <div className="space-y-2 pt-1">
+            {/* PRIMARY: virtual canvas — instant session, NO OS screen picker.
+                Real OS screen share is opt-in below (browser forces Entire Screen/Window/Tab choice). */}
             <div className="flex gap-2">
               <button
-                onClick={() => onAccept(perms, 'screen')}
+                onClick={() => onAccept(perms, 'virtual')}
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors"
               >
                 <Check className="w-4 h-4" />
-                <span>Accept &amp; Share Screen</span>
+                <span>Accept — Start Session</span>
               </button>
               <button
                 onClick={onReject}
@@ -158,12 +176,17 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
               </button>
             </div>
             <button
-              onClick={() => onAccept(perms, 'virtual')}
+              onClick={() => onAccept(perms, 'screen')}
               className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11.5px] font-medium text-slate-600 dark:text-slate-300 transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5 text-brand-500" />
-              <span>Or Accept with Virtual Canvas Stream (No OS screen prompt)</span>
+              <span>Share my real screen instead (browser will ask: Entire Screen / Window / Tab)</span>
             </button>
+            <p className="text-[11px] leading-snug text-slate-400 dark:text-slate-500">
+              Default streams a secure virtual desktop — no screen permission needed. Choose “real screen”
+              only when the operator must see your actual apps; you’ll pick Entire Screen, Window, or Tab,
+              and can stop sharing anytime.
+            </p>
           </div>
         </div>
       </div>

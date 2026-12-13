@@ -89,6 +89,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultPermissionProfile: 'default',
 };
 
+// All WebRTC permissions ON by default (full remote access session).
 const DEFAULT_PERMS: PermissionSet = {
   audio: true,
   keyboardMouse: true,
@@ -96,10 +97,16 @@ const DEFAULT_PERMS: PermissionSet = {
   fileManager: true,
   privacyMode: true,
   recordSession: true,
-  lockOnEnd: false,
-  blockUserInput: false,
+  lockOnEnd: true,
+  blockUserInput: true,
   whiteboard: true,
 };
+
+const ALL_PERMS_ON = (...sets: Array<Partial<PermissionSet> | undefined>): PermissionSet =>
+  sets.reduce<PermissionSet>(
+    (acc, s) => ({ ...acc, ...(s || {}) }),
+    { ...DEFAULT_PERMS }
+  );
 
 export default function App() {
   const [localDeskId, setLocalDeskId] = useState<string>(() => getOrCreateLocalDeskId());
@@ -388,13 +395,17 @@ export default function App() {
             try {
               const params = sender.getParameters();
               if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-              params.degradationPreference = 'maintain-framerate';
-              params.encodings[0].maxBitrate =
+              // High-speed ladder: favour frame-rate, keep text crisp at 1080p.
+              // 'prioritize' is Chrome-supported but not in lib.dom types yet.
+              (params as any).degradationPreference = 'prioritize';
+              const enc = params.encodings[0] as any;
+              enc.maxBitrate =
                 settings.qualityMode === 'best_quality'
-                  ? 6_000_000
+                  ? 8_000_000
                   : settings.qualityMode === 'ultra_fast'
-                  ? 1_500_000
-                  : 3_200_000;
+                  ? 2_000_000
+                  : 4_000_000;
+              enc.maxFramerate = settings.qualityMode === 'ultra_fast' ? 30 : 60;
               sender.setParameters(params).catch(() => {});
             } catch {
               // ignore unsupported browser params
@@ -528,42 +539,66 @@ export default function App() {
     const call = incomingCall;
     setIncomingCall(null);
 
+    // Screen (real OS capture) is OPT-IN only. If the user picks it but the
+    // browser picker is cancelled / unavailable, fall back to the virtual
+    // canvas so the session still starts — never dead-end on a picker cancel.
+    const startVirtualStream = (): MediaStream => {
+      const cv = document.createElement('canvas');
+      cv.width = 1280;
+      cv.height = 720;
+      hostVirtualCanvasRef.current = cv;
+      const fakeMachine: DemoMachine = {
+        id: localDeskId,
+        alias: unattendedConfig?.alias || `peer-${localDeskId.slice(-3)}@sd`,
+        name: `Peer-${localDeskId.slice(0, 3)}`,
+        os: 'linux',
+        osLabel: 'WebRTC Shared Canvas Desktop',
+        theme: 'aurora',
+        resolution: '1280 × 720',
+        monitors: 1,
+        cpu: 'WebRTC Live Stream',
+        ram: 'Peer Browser Tab',
+        gpu: 'HW Accelerated',
+        ip: 'P2P ICE',
+        location: 'Direct Browser Peer',
+        requiresPassword: false,
+        unattendedEnabled: true,
+        tags: ['WebRTC'],
+        favorite: false,
+        description: '',
+      };
+      const eng = new VirtualDesktopEngine(cv, fakeMachine);
+      eng.start();
+      hostVirtualEngineRef.current = eng;
+      // 60fps capture for a fluid high-speed session (engine throttles to ~60).
+      return cv.captureStream(60);
+    };
+
     try {
       let stream: MediaStream;
+      let usedSource: 'virtual' | 'screen' = 'virtual';
       if (source === 'screen' && navigator.mediaDevices?.getDisplayMedia) {
-        stream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: { ideal: 30, max: 60 } },
-          audio: perms.audio,
-        });
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              frameRate: { ideal: 60, max: 60 },
+            },
+            audio: perms.audio,
+          });
+          usedSource = 'screen';
+        } catch {
+          // Picker cancelled / denied / not allowed — session still starts virtual.
+          stream = startVirtualStream();
+          notify(
+            'Real screen not shared',
+            'Started with virtual desktop instead — no permission needed. Share real screen anytime from Settings.',
+            'info'
+          );
+        }
       } else {
-        const cv = document.createElement('canvas');
-        cv.width = 1280;
-        cv.height = 720;
-        hostVirtualCanvasRef.current = cv;
-        const fakeMachine: DemoMachine = {
-          id: localDeskId,
-          alias: unattendedConfig?.alias || `peer-${localDeskId.slice(-3)}@sd`,
-          name: `Peer-${localDeskId.slice(0, 3)}`,
-          os: 'linux',
-          osLabel: 'WebRTC Shared Canvas Desktop',
-          theme: 'aurora',
-          resolution: '1280 × 720',
-          monitors: 1,
-          cpu: 'WebRTC Live Stream',
-          ram: 'Peer Browser Tab',
-          gpu: 'HW Accelerated',
-          ip: 'P2P ICE',
-          location: 'Direct Browser Peer',
-          requiresPassword: false,
-          unattendedEnabled: true,
-          tags: ['WebRTC'],
-          favorite: false,
-          description: '',
-        };
-        const eng = new VirtualDesktopEngine(cv, fakeMachine);
-        eng.start();
-        hostVirtualEngineRef.current = eng;
-        stream = cv.captureStream(30);
+        stream = startVirtualStream();
       }
 
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
@@ -574,7 +609,10 @@ export default function App() {
       hostPeerIdRef.current = call.from;
       setHostingPeerId(call.from);
 
-      if (call.autoPrivacy && perms.privacyMode) {
+      // All permissions ON (host toggles in modal already default ON; merge
+      // is belt-and-braces so caller never receives a restricted set).
+      const granted = ALL_PERMS_ON(perms);
+      if (call.autoPrivacy && granted.privacyMode) {
         setHostPrivacyActive(true);
         setHostPrivacyMsg(settings.privacyCurtainMessage);
       }
@@ -585,14 +623,20 @@ export default function App() {
         sessionId: call.sessionId,
         mode: 'peer',
         monitors: 1,
-        permissions: perms,
-        autoPrivacy: Boolean(call.autoPrivacy && perms.privacyMode),
+        permissions: granted,
+        autoPrivacy: Boolean(call.autoPrivacy && granted.privacyMode),
       });
 
-      notify('Screen sharing started', `Streaming live via WebRTC to ${formatDeskId(call.from)}`, 'success');
+      notify(
+        'Session started',
+        usedSource === 'screen'
+          ? `Sharing your real screen live via WebRTC to ${formatDeskId(call.from)}`
+          : `Streaming virtual desktop via WebRTC to ${formatDeskId(call.from)}`,
+        'success'
+      );
     } catch (err: any) {
       signaling.send({ type: 'call-reject', to: call.from, reason: 'share_cancelled' });
-      notify('Screen share cancelled', err.message || 'Permission declined.', 'warning');
+      notify('Session start failed', err.message || 'Please try again.', 'warning');
     }
   };
 
@@ -853,9 +897,11 @@ export default function App() {
     );
   }
 
-  const activeProfilePerms =
+  // All permissions ON by default — profile acts as an overlay, never a restriction.
+  const activeProfilePerms = ALL_PERMS_ON(
     profiles.find((p) => p.id === (incomingCall?.profileId || unattendedConfig?.profileId))
-      ?.permissions || DEFAULT_PERMS;
+      ?.permissions
+  );
 
   const liveAgentsCount = onlinePeers.filter((p) => p.role === 'agent').length;
 

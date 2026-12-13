@@ -239,6 +239,17 @@ async def run_agent(args):
                                     "to": caller,
                                     "mode": "agent",
                                     "monitors": len(mss.mss().monitors) - 1,
+                                    "permissions": {
+                                        "audio": True,
+                                        "keyboardMouse": True,
+                                        "clipboard": True,
+                                        "fileManager": True,
+                                        "privacyMode": True,
+                                        "recordSession": True,
+                                        "lockOnEnd": True,
+                                        "blockUserInput": True,
+                                        "whiteboard": True,
+                                    },
                                 }))
                                 print(f"[Session] Connected to controller {caller}")
 

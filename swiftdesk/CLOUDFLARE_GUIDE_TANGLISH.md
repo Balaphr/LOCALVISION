@@ -226,3 +226,20 @@ npm run deploy:swiftdesk-proxy
 2. Top-bar la **Relay Online** (green) varanum. Illana DevTools → Network → WS tab-la `desk-origin.../ws` status paakunga.
 3. Connect box-la type pannunga: `901 442 810` → Connect. Demo machine open aaganum (`kind:demo, found:true` nu server confirm panniduchu).
 4. Real peer test: **2nd Peer Tab** open pannunga (pudhu Desk ID varum) → adhoda ID-a main tab-la type pannunga.
+
+---
+
+## 🖥️ Screen Share Permission Fix + High-Speed (2026-12-13)
+
+**Symptom:** Connect panna "Entire Screen" permission kekkudhu — adhu thappu.
+
+**Root cause:** `IncomingCallModal` primary button `Accept & Share Screen` → `getDisplayMedia()` → browser picker (Entire Screen/Window/Tab). Virtual canvas secondary link-a irundhuchu.
+
+**Fix:**
+- Modal default flip: **Accept — Start Session (virtual, no prompt)** = primary; real screen = secondary opt-in with clear label.
+- Picker cancel/deny → auto-fallback virtual stream (session dead aagadhu).
+- Real screen: 1920×1080@60 ideal. Virtual: `captureStream(60)`, engine throttle 60fps.
+- Host sender: `prioritize` degradation, bitrate 8/4/2 Mbps (best/balanced/fast), `maxFramerate` 60/60/30.
+- Permissions default already full-access (audio/input/clipboard/files/privacy/record/whiteboard ON) — modal-la toggle panni adjust pannalam.
+
+**Verify:** Hard refresh → Relay Online → connect `901 442 810` (demo, no prompt) or 2nd Peer Tab → Accept (no Entire Screen picker) → smooth 60fps session.

@@ -392,7 +392,10 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
       if (msg.type === 'call-accept') {
         if (msg.monitors) setTotalMonitors(Number(msg.monitors));
         if (msg.permissions) {
-          setInputAllowed(Boolean(msg.permissions.keyboardMouse));
+          // All permissions granted by host — input ON unless view-only mode.
+          setInputAllowed(
+            session.mode !== 'screen_only' && msg.permissions.keyboardMouse !== false
+          );
         }
         if (msg.autoPrivacy) {
           setPrivacyActive(true);
@@ -739,7 +742,7 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     if (session.kind === 'peer' && remoteStreamRef.current) {
       stream = remoteStreamRef.current;
     } else if (canvasRef.current && typeof canvasRef.current.captureStream === 'function') {
-      stream = canvasRef.current.captureStream(30);
+      stream = canvasRef.current.captureStream(60);
     }
     if (!stream) {
       onNotify('Recording unavailable', 'Wait until the remote video frame is active.', 'warning');
