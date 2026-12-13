@@ -17,8 +17,14 @@ export default defineConfig({
     strictPort: true,
     allowedHosts: true,
     proxy: {
-      '/swiftdesk/api': { target: BACKEND, changeOrigin: true },
+      // Keep the original Host header: the backend builds absolute installer /
+      // WebSocket URLs from it, and a rewritten 127.0.0.1 host would be wrong
+      // for the browser (and for sandbox previews).
+      '/swiftdesk/api': { target: BACKEND },
       '/swiftdesk/ws': { target: 'ws://127.0.0.1:3045', ws: true },
+      // Root-path development (and sandbox previews) hit the same backend.
+      '/api': { target: BACKEND },
+      '/ws': { target: 'ws://127.0.0.1:3045', ws: true },
     },
   },
   build: {

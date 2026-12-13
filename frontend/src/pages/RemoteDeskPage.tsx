@@ -390,6 +390,21 @@ export function RemoteDeskPage({ cameras, onNavigate }: Props) {
         <span className="dashboard-refresh">{status} · {mm}:{ss}</span>
       </div>
 
+      {/* Browser screen-sharing is temporary by design — point people at the native agent */}
+      <section className="swiftdesk-banner">
+        <div>
+          <strong>Need real remote control instead of a screen-share call?</strong>
+          <p>
+            A browser can only mirror pixels through the “Entire screen / Window / Tab” picker, and it cannot
+            move the other machine’s mouse or keyboard. Install the SwiftDesk agent on Windows, macOS or
+            Ubuntu once and that device is reachable by Desk ID at any time — including phones.
+          </p>
+        </div>
+        <a className="swiftdesk-banner-cta" href="/swiftdesk/?nav=download" target="_blank" rel="noreferrer">
+          Download SwiftDesk → Install Apps
+        </a>
+      </section>
+
       {/* Your Address + Connect */}
       <div className="remote-top">
         <section className="panel remote-id-card">

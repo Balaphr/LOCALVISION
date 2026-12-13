@@ -21,6 +21,7 @@ import {
   Globe,
   Video,
   ShieldCheck,
+  Download,
 } from 'lucide-react';
 import type {
   DemoMachine,
@@ -317,16 +318,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
               </button>
               <button
-                onClick={() => onNavigate('agent')}
+                onClick={() => onNavigate('download')}
                 className="flex items-center gap-2 text-left p-1.5 -m-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
               >
-                <Terminal className="w-4 h-4 text-sky-500 shrink-0" />
+                <Download className="w-4 h-4 text-sky-500 shrink-0" />
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                    {t(lang, 'nativeAgent')}
+                    {t(lang, 'downloadCenter')}
                   </div>
                   <div className="text-[10.5px] text-slate-400 truncate">
-                    {t(lang, 'quickAgentDesc')}
+                    Windows · macOS · Ubuntu · Phone
                   </div>
                 </div>
               </button>

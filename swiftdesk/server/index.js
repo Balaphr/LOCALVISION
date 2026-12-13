@@ -36,7 +36,8 @@ import {
   deleteCloudRecording,
 } from './cloud_storage.js';
 import { Readable } from 'stream';
-import { generatePythonAgent, AGENT_REQUIREMENTS } from './agent_template.js';
+import { generatePythonAgent } from './agent_template.js';
+import { agentSource, agentRequirements, buildInstaller, buildManifest, readInstaller } from './agent_assets.js';
 import {
   NGINX_SWIFTDESK_CONF,
   APACHE_SWIFTDESK_CONF,
@@ -277,6 +278,14 @@ function extractBearer(req) {
   const h = req.headers.authorization || '';
   if (h.toLowerCase().startsWith('bearer ')) return h.slice(7).trim();
   return null;
+}
+
+function getHttpPublicBase(req, mountPrefix = '') {
+  const override = String(process.env.PUBLIC_HTTP_URL || '').trim().replace(/\/+$/, '');
+  if (override) return `${override}${mountPrefix}`;
+  const proto = req.headers['x-forwarded-proto'] === 'https' || req.secure ? 'https' : 'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}${mountPrefix}`;
 }
 
 function getWsPublicUrl(req, mountPrefix = '') {
@@ -1482,11 +1491,35 @@ function createSwiftDeskRouter(mountPrefix) {
   });
 
   // Native Python Companion Agent download
-  router.get('/api/agent/download', (req, res) => {
+  const resolveAgentUrls = (req) => {
     const wsUrl =
       req.query.target === 'prod'
         ? 'wss://balasoftware.in/swiftdesk/ws'
         : getWsPublicUrl(req, mountPrefix);
+    return { wsUrl, httpBase: getHttpPublicBase(req, mountPrefix) };
+  };
+
+  // Real agent source (v2) — used by installers and portable setups.
+  router.get('/api/agent/source', (req, res) => {
+    const src = agentSource();
+    if (!src) {
+      const { wsUrl } = resolveAgentUrls(req);
+      res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+      return res.send(generatePythonAgent(wsUrl));
+    }
+    res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="swiftdesk_agent.py"');
+    res.send(src);
+  });
+
+  router.get('/api/agent/download', (req, res) => {
+    const src = agentSource();
+    if (src) {
+      res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="swiftdesk_agent.py"');
+      return res.send(src);
+    }
+    const { wsUrl } = resolveAgentUrls(req);
     res.setHeader('Content-Type', 'text/x-python; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="swiftdesk_agent.py"');
     res.send(generatePythonAgent(wsUrl));
@@ -1495,7 +1528,44 @@ function createSwiftDeskRouter(mountPrefix) {
   router.get('/api/agent/requirements', (_req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="requirements.txt"');
-    res.send(AGENT_REQUIREMENTS);
+    res.send(agentRequirements());
+  });
+
+  // Download-center manifest: platforms, installers, sizes and copy-paste commands.
+  router.get('/api/agent/manifest', (req, res) => {
+    const { wsUrl, httpBase } = resolveAgentUrls(req);
+    res.json(
+      buildManifest({
+        wsUrl,
+        httpBase,
+        deskId: req.query.id || '',
+        pin: req.query.pin || '',
+        alias: req.query.alias || '',
+      })
+    );
+  });
+
+  // Generated per-OS installer with relay URL + Desk ID + PIN already baked in.
+  router.get('/api/agent/installer/:platform', (req, res) => {
+    const platform = String(req.params.platform || '').toLowerCase();
+    if (!readInstaller(platform)) {
+      return res.status(404).json({ error: `Unknown platform "${platform}"` });
+    }
+    if (req.query.target === 'prod') {
+      // Nothing special: prod simply uses its own forwarded host.
+    }
+    const { wsUrl, httpBase } = resolveAgentUrls(req);
+    const built = buildInstaller(platform, {
+      wsUrl,
+      httpBase,
+      deskId: req.query.id || '',
+      pin: req.query.pin || '',
+      alias: req.query.alias || '',
+    });
+    if (!built) return res.status(500).json({ error: 'Installer template missing' });
+    res.setHeader('Content-Type', built.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+    res.send(built.body);
   });
 
   // Production deploy config downloads (for https://balasoftware.in/swiftdesk)
@@ -1723,6 +1793,7 @@ wss.on('connection', (ws) => {
       'chat-message',
       'remote-input',
       'clipboard-sync',
+      'clipboard-request',
       'file-meta',
       'file-chunk',
       'session-permissions',

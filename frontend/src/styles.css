@@ -746,3 +746,36 @@ html[data-density="compact"] .panel,html[data-density="compact"] .settings-panel
   .workspace-card { opacity:1; transform:none; }
   .workspace-card:hover,.workspace-card:focus-visible { transform:none; }
 }
+
+/* Remote Desk → SwiftDesk unattended agent call-to-action */
+.swiftdesk-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--teal);
+  border-radius: 8px;
+  background: linear-gradient(120deg, rgba(45, 212, 191, 0.08), rgba(12, 21, 24, 0.6));
+}
+.swiftdesk-banner strong { display: block; color: var(--text); font-size: 14px; }
+.swiftdesk-banner p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; max-width: 70ch; }
+.swiftdesk-banner-cta {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--teal);
+  background: var(--teal);
+  color: #071214;
+  font-weight: 800;
+  font-size: 12px;
+  text-decoration: none;
+}
+.swiftdesk-banner-cta:hover { filter: brightness(1.08); }
+@media (max-width: 720px) {
+  .swiftdesk-banner { flex-direction: column; align-items: flex-start; }
+  .swiftdesk-banner-cta { width: 100%; text-align: center; }
+}

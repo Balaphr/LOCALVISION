@@ -7,6 +7,7 @@ import { UnattendedView } from './components/UnattendedView';
 import { RecordingsView } from './components/RecordingsView';
 import { FileTransferView } from './components/FileTransferView';
 import { AgentDownloadView } from './components/AgentDownloadView';
+import { DownloadCenter } from './components/DownloadCenter';
 import { SettingsView, type SettingsTabId } from './components/SettingsView';
 import { SessionViewer } from './components/SessionViewer';
 import { IncomingCallModal } from './components/IncomingCallModal';
@@ -113,6 +114,16 @@ export default function App() {
   const [nav, setNav] = useState<NavSection>('home');
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('display');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Deep links: /swiftdesk/?nav=download (used by the LocalVision Remote Desk
+  // page) opens the install/download section directly.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const navParam = params.get('nav') || (window.location.hash === '#download' ? 'download' : '');
+    if (navParam === 'download' || navParam === 'agent') {
+      setNav(navParam as NavSection);
+    }
+  }, []);
 
   // Auth / User Accounts
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -1043,6 +1054,20 @@ export default function App() {
               />
             )}
 
+            {nav === 'download' && (
+              <DownloadCenter
+                localDeskId={localDeskId}
+                relayWsUrl={relayWsUrl}
+                onlinePeers={onlinePeers}
+                unattendedConfig={unattendedConfig}
+                branding={branding}
+                lang={lang}
+                onConnect={(target, m) => handleConnect(target, m)}
+                onOpenUnattended={() => setNav('unattended')}
+                onNotify={notify}
+              />
+            )}
+
             {nav === 'agent' && (
               <AgentDownloadView
                 relayWsUrl={relayWsUrl}
@@ -1092,6 +1117,10 @@ export default function App() {
               setNav('recordings');
             }}
             onNotify={notify}
+            onOpenDownload={() => {
+              setActiveTabId('home');
+              setNav('download');
+            }}
           />
         ))}
       </div>
