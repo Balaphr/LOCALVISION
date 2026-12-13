@@ -1,0 +1,5 @@
+Month,Sessions,AvgLatencyMs,UptimePct,TransferGB
+Sep,142,11.2,99.98,48.4
+Oct,189,9.8,99.99,63.1
+Nov,224,8.6,100.00,79.5
+Dec,118,8.1,100.00,41.2

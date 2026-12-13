@@ -1,0 +1,17 @@
+# SwiftDesk proxy Worker — ADDITIVE ONLY. Proxies /swiftdesk* to your VPS.
+# The localvision Worker (wrangler.toml, route balasoftware.in/*) is unchanged.
+# Full guide: CLOUDFLARE_GUIDE_TANGLISH.md in this folder.
+name = "swiftdesk-proxy"
+compatibility_date = "2026-11-19"
+main = "../cloudflare/swiftdesk-proxy.ts"
+workers_dev = true
+
+# More specific than localvision's balasoftware.in/* — Cloudflare routes
+# /swiftdesk* here and everything else to the camera app.
+[[routes]]
+pattern = "balasoftware.in/swiftdesk*"
+zone_name = "balasoftware.in"
+
+[vars]
+# TODO before deploy: replace with your real VPS origin hostname (Step 2).
+SWIFTDESK_ORIGIN = "https://desk-origin.balasoftware.in"

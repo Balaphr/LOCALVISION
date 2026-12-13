@@ -1,0 +1,3 @@
+Scene 1: Instant 9-digit Desk ID pairing
+Scene 2: Privacy screen blackout demo
+Scene 3: High-FPS recording export (.webm)

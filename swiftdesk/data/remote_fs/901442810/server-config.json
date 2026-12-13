@@ -1,0 +1,9 @@
+{
+  "hostname": "studio-workstation",
+  "deskId": "901442810",
+  "alias": "studio@sd",
+  "codec": "VP9",
+  "maxFps": 60,
+  "unattended": true,
+  "privacyCurtain": "supported"
+}

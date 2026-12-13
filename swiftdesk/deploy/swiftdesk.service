@@ -1,0 +1,18 @@
+[Unit]
+Description=SwiftDesk Remote Desktop (https://balasoftware.in/swiftdesk)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/swiftdesk
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3045
+Environment=BASE_PATH=/swiftdesk
+Environment=SUBPATH_ONLY=true
+ExecStart=/usr/bin/node /opt/swiftdesk/server/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

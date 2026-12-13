@@ -1,0 +1,28 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// Relative base './' allows SwiftDesk to run cleanly BOTH at '/'
+// AND under any subpath like 'https://balasoftware.in/swiftdesk/'
+// without colliding with an existing root app (e.g. camera app).
+// LOCALVISION repo: Vite dev port 5175 (LOCALVISION=5173, DriveSelf=5174)
+// and backend port 3045 (DriveSelf=3046) so all three apps run side-by-side.
+const BACKEND = 'http://127.0.0.1:3045';
+
+export default defineConfig({
+  base: './',
+  plugins: [react()],
+  server: {
+    host: '0.0.0.0',
+    port: 5175,
+    strictPort: true,
+    allowedHosts: true,
+    proxy: {
+      '/swiftdesk/api': { target: BACKEND, changeOrigin: true },
+      '/swiftdesk/ws': { target: 'ws://127.0.0.1:3045', ws: true },
+    },
+  },
+  build: {
+    outDir: 'dist',
+    sourcemap: false,
+  },
+});

@@ -21,3 +21,12 @@ driveself/data/.vault.key
 driveself/node_modules/
 driveself/dist/
 driveself/.env
+
+# SwiftDesk — isolated app at https://balasoftware.in/swiftdesk/ (additive, never touches root camera app)
+swiftdesk/data/store.json
+swiftdesk/data/.vault.key
+swiftdesk/data/.uploads/
+swiftdesk/data/recordings/
+swiftdesk/node_modules/
+swiftdesk/dist/
+swiftdesk/.env

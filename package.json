@@ -8,6 +8,11 @@
     "typecheck": "npm --prefix frontend run typecheck && npm run typecheck:worker",
     "typecheck:worker": "node frontend/node_modules/typescript/bin/tsc -p tsconfig.cloudflare.json",
     "setup:cloudflare": "node scripts/setup-cloudflare.mjs",
-    "deploy": "npm run build && npx wrangler deploy"
+    "deploy": "npm run build && npx wrangler deploy",
+    "dev:swiftdesk:client": "npm --prefix swiftdesk run dev",
+    "dev:swiftdesk:server": "npm --prefix swiftdesk run dev:server",
+    "build:swiftdesk": "npm --prefix swiftdesk install && npm --prefix swiftdesk run build",
+    "deploy:swiftdesk-proxy": "npx wrangler deploy --config swiftdesk/wrangler.swiftdesk.toml",
+    "typecheck:swiftdesk-proxy": "node frontend/node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM --skipLibCheck cloudflare/swiftdesk-proxy.ts"
   }
 }

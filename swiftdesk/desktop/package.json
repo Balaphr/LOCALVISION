@@ -1,0 +1,34 @@
+{
+  "name": "swiftdesk-desktop",
+  "version": "1.0.0",
+  "description": "SwiftDesk Remote Desktop native client for https://balasoftware.in/swiftdesk/",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis portable",
+    "build:mac": "electron-builder --mac dmg",
+    "build:linux": "electron-builder --linux AppImage deb"
+  },
+  "build": {
+    "appId": "in.balasoftware.swiftdesk",
+    "productName": "SwiftDesk",
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": ["dmg"]
+    },
+    "linux": {
+      "category": "Network",
+      "target": ["AppImage", "deb"]
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
