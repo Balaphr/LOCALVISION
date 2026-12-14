@@ -70,13 +70,26 @@ try:
     pyautogui.PAUSE = 0
 except Exception:  # pragma: no cover
     pyautogui = None
-    MISSING.append("pyautogui")
 
-if MISSING:
-    print(f"[SwiftDesk Agent] Missing dependencies: {', '.join(MISSING)}")
-    print("  python3 -m pip install -r requirements.txt")
-    print("  (on Linux also install python3-tk for the privacy curtain)")
-    sys.exit(1)
+# Capture needs websockets + mss + pillow. Input needs pyautogui (and, on Linux,
+# a real X11 display plus python3-tk). Without pyautogui the agent still streams
+# the desktop in view-only mode instead of refusing to start — a headless server
+# or a missing Tk must never make the machine unreachable.
+INPUT_ENABLED = pyautogui is not None
+
+
+def dependency_error() -> str:
+    return (
+        f"[SwiftDesk Agent] Missing dependencies: {', '.join(MISSING)}\n"
+        "  python3 -m pip install -r requirements.txt\n"
+        "  (on Linux also install python3-tk for the privacy curtain)"
+    )
+
+
+def new_mss():
+    """mss >= 10 renamed mss.mss() to mss.MSS(); support both silently."""
+    factory = getattr(mss, "MSS", None) or getattr(mss, "mss", None)
+    return factory()
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +246,8 @@ class InputController:
         py = int(monitor["top"] + ny * monitor["height"])
         button = {0: "left", 1: "middle", 2: "right"}.get(int(payload.get("button", 0) or 0), "left")
 
+        if pyautogui is None:
+            return
         with self._lock:
             try:
                 if action == "move":
@@ -254,7 +269,7 @@ class InputController:
     # -- keyboard --------------------------------------------------------
     def key(self, action: str, payload: dict) -> None:
         key = str(payload.get("key", ""))
-        if not key:
+        if not key or pyautogui is None:
             return
         mapped = SPECIAL_KEYS.get(key)
         if mapped is None and len(key) == 1:
@@ -306,6 +321,8 @@ class InputController:
                 log(f"[Input] key {key} failed: {exc}")
 
     def type_text(self, text: str) -> None:
+        if pyautogui is None:
+            return
         with self._lock:
             try:
                 pyautogui.write(text, interval=0.002)
@@ -316,6 +333,9 @@ class InputController:
                     log(f"[Input] type failed: {exc}")
 
     def release_all(self) -> None:
+        if pyautogui is None:
+            self._held.clear()
+            return
         with self._lock:
             for mod in list(self._held):
                 try:
@@ -477,6 +497,8 @@ def draw_cursor(img, monitor: dict) -> None:
     try:
         from PIL import ImageDraw
 
+        if pyautogui is None:
+            return
         point = pyautogui.position()
         px = int(point.x) - int(monitor["left"])
         py = int(point.y) - int(monitor["top"])
@@ -534,6 +556,7 @@ class SwiftDeskAgent:
         self.last_monitor: dict | None = None
         self.monitor_index = self.monitor
         self.total_monitors = 1
+        self._capture_warned = False
 
         save_config(
             {
@@ -551,15 +574,31 @@ class SwiftDeskAgent:
 
     # -- capture ---------------------------------------------------------
     def monitor_rect(self) -> tuple[dict, int, int]:
-        with mss.mss() as sct:
-            total = max(1, len(sct.monitors) - 1)
-            index = max(1, min(self.monitor, total))
-            return dict(sct.monitors[index]), index, total
+        """Geometry of the selected monitor.
+
+        Never raises: a headless server, a Wayland session or a locked display
+        has no framebuffer, and dropping the relay connection in that case would
+        make the machine look offline instead of "connected, no picture".
+        """
+        try:
+            with new_mss() as sct:
+                total = max(1, len(sct.monitors) - 1)
+                index = max(1, min(self.monitor, total))
+                return dict(sct.monitors[index]), index, total
+        except Exception as exc:
+            if not self._capture_warned:
+                self._capture_warned = True
+                log(f"[Capture] no framebuffer available ({exc}) — staying online, view will be blank")
+            return (
+                {"left": 0, "top": 0, "width": 1920, "height": 1080},
+                max(1, self.monitor),
+                1,
+            )
 
     async def capture_loop(self, ws) -> None:
         frame_interval = 1.0 / max(5, min(60, self.fps))
         try:
-            sct = mss.mss()
+            sct = new_mss()
         except Exception as exc:  # pragma: no cover
             log(f"[Capture] screen backend unavailable: {exc}")
             return
@@ -768,7 +807,8 @@ class SwiftDeskAgent:
         system = platform.system()
         label = f"{system} {platform.release()}"
         try:
-            total = len(mss.mss().monitors) - 1
+            with new_mss() as probe:
+                total = len(probe.monitors) - 1
         except Exception:
             total = 1
 
@@ -861,9 +901,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    # --print-id / --help must work on a machine with no GUI libraries: the
+    # installer calls this to report the Desk ID.
     if args.print_id:
         print(load_or_create_desk_id(args.id, load_config()))
         return
+    if MISSING:
+        print(dependency_error())
+        raise SystemExit(1)
+    if not INPUT_ENABLED:
+        log("[SwiftDesk Agent] pyautogui unavailable — streaming view-only (keyboard/mouse disabled).")
     agent = SwiftDeskAgent(args)
     try:
         asyncio.run(agent.run())

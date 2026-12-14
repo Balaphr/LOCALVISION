@@ -83,10 +83,10 @@ const PLATFORM_META: Record<
     blurb: 'Windows 10 & 11 · installs as a hidden auto-start task — no console window.',
     accent: 'from-sky-500/15 to-transparent border-sky-500/30',
     steps: [
-      'Click “Download installer” (a .ps1 file).',
-      'Right-click → Run with PowerShell, or run the copy-paste command below.',
-      'Allow SmartScreen (“More info → Run anyway”) the first time.',
-      'The agent prints the Desk ID and PIN and starts at every sign-in.',
+      'Copy the one-line PowerShell command below (it bypasses the script policy).',
+      'Or download the .ps1, right-click → Run with PowerShell, and click “Run anyway” on SmartScreen.',
+      'Windows may ask for elevation — the agent still auto-starts without it (Limited run level).',
+      'It prints the Desk ID + PIN and starts hidden at every sign-in.',
     ],
   },
   macos: {
@@ -94,10 +94,10 @@ const PLATFORM_META: Record<
     blurb: 'macOS 12+ on Intel and Apple silicon · runs as a per-user LaunchAgent.',
     accent: 'from-violet-500/15 to-transparent border-violet-500/30',
     steps: [
-      'Download the .command installer and double-click it.',
-      'If macOS blocks it: right-click → Open, or run the command below.',
-      'Allow Screen Recording + Accessibility in System Settings.',
-      'The agent reconnects automatically at login.',
+      'Copy the one-line command below and paste it into Terminal.',
+      'It downloads and runs the installer (browser downloads lose the +x bit, so double-click alone is not enough).',
+      'Allow Screen Recording + Accessibility in System Settings when macOS asks.',
+      'The LaunchAgent reconnects automatically at login.',
     ],
   },
   linux: {
@@ -121,7 +121,7 @@ const MOBILE = [
     status: 'Available now · install as app',
     detail:
       'Open SwiftDesk in Chrome → ⋮ menu → “Install app” / “Add to Home screen”. The installed app keeps your session, supports touch control and works over 4G/5G.',
-    native: 'Native APK is in the roadmap — the PWA already gives you a full controller.',
+    native: 'No APK needed — “Install app” in Chrome gives you the full controller, offline shell included.',
   },
   {
     id: 'ios',
@@ -130,7 +130,7 @@ const MOBILE = [
     status: 'Available now · install as app',
     detail:
       'Open SwiftDesk in Safari → Share → “Add to Home Screen”. It launches full-screen like a native app and can control any installed desktop agent.',
-    native: 'App Store listing is in review — the PWA is fully functional today.',
+    native: 'No App Store download is needed — “Add to Home Screen” installs it full-screen today.',
   },
 ];
 
