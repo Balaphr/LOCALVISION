@@ -132,6 +132,14 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
   const [qualityMode, setQualityMode] = useState<QualityMode>(settings.qualityMode || 'balanced');
   const [viewMode, setViewMode] = useState<ViewMode>(settings.viewMode || 'shrink');
   const [zoom, setZoom] = useState(1);
+  // Stream health: a connected session with no pixels is the #1 "screen is
+  // blank" complaint, so it gets an explicit state + recovery UI.
+  const [videoLive, setVideoLive] = useState(false);
+  const [streamStalled, setStreamStalled] = useState(false);
+  const connectedAtRef = useRef(0);
+  const [connectingSec, setConnectingSec] = useState(0);
+  const lastFrameAtRef = useRef(0);
+  const stallNotifiedRef = useRef(false);
   const [showRemoteCursor, setShowRemoteCursor] = useState(settings.showRemoteCursor);
   const [showHud, setShowHud] = useState(settings.showTelemetryHud);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -452,6 +460,9 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
           // ignore race
         }
       } else if (msg.type === 'agent-frame' && canvasRef.current && msg.data) {
+        lastFrameAtRef.current = Date.now();
+        setVideoLive(true);
+        setStreamStalled(false);
         const img = new Image();
         img.onload = () => {
           const cv = canvasRef.current;
@@ -578,6 +589,82 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     }, 1000);
     return () => clearInterval(iv);
   }, [session.status, session.kind, isRecording, qualityMode]);
+
+  // -------------------------------------------------------------------------
+  // STREAM WATCHDOG — never leave the operator staring at a black rectangle
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    if (session.status === 'connected') {
+      connectedAtRef.current = Date.now();
+      stallNotifiedRef.current = false;
+      if (session.kind === 'demo') setVideoLive(true);
+    } else {
+      setVideoLive(false);
+      setStreamStalled(false);
+    }
+  }, [session.status, session.kind]);
+
+  useEffect(() => {
+    if (session.status !== 'connecting') {
+      setConnectingSec(0);
+      return;
+    }
+    const started = Date.now();
+    const iv = window.setInterval(() => setConnectingSec(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(iv);
+  }, [session.status]);
+
+  useEffect(() => {
+    if (session.status !== 'connected' || session.kind === 'demo') return;
+    const iv = window.setInterval(() => {
+      const elapsed = Date.now() - connectedAtRef.current;
+      let live = false;
+      if (session.kind === 'peer') {
+        const v = videoRef.current;
+        live = Boolean(v && v.videoWidth > 0 && v.readyState >= 2);
+      } else {
+        live = lastFrameAtRef.current > 0 && Date.now() - lastFrameAtRef.current < 6000;
+      }
+      setVideoLive((prev) => (prev === live ? prev : live));
+      const stalled = !live && elapsed > 8000;
+      setStreamStalled(stalled);
+      if (stalled && !stallNotifiedRef.current) {
+        stallNotifiedRef.current = true;
+        onNotify(
+          'No remote screen received',
+          session.kind === 'peer'
+            ? 'The other device is not sharing any more. Ask them to accept again and pick “Entire Screen”.'
+            : 'The agent is connected but is not sending frames. Check Screen Recording permission, then press Retry.',
+          'warning'
+        );
+      }
+    }, 1500);
+    return () => clearInterval(iv);
+  }, [session.status, session.kind]);
+
+  const retryStream = useCallback(() => {
+    connectedAtRef.current = Date.now();
+    stallNotifiedRef.current = false;
+    setStreamStalled(false);
+    setVideoLive(false);
+    if (session.kind === 'agent') {
+      // Nudge the agent: re-apply quality (restarts its encode settings) and
+      // re-request the current monitor. Harmless if frames are already flowing.
+      signaling.send({ type: 'quality-change', to: session.remoteId, mode: qualityMode });
+      signaling.send({ type: 'switch-monitor', to: session.remoteId, monitor });
+      onNotify('Retry sent', 'Asked the agent to resend the desktop.', 'info');
+    } else if (session.kind === 'peer') {
+      const v = videoRef.current;
+      if (v?.srcObject) {
+        v.play().catch(() => {});
+      }
+      onNotify(
+        'Waiting for the peer',
+        'On the other device: accept the request and choose the entire screen (or install the agent for permanent access).',
+        'info'
+      );
+    }
+  }, [session.kind, session.remoteId, qualityMode, monitor, onNotify]);
 
   // Keyboard listener when this session tab is active
   useEffect(() => {
@@ -1299,16 +1386,6 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
     }
   };
 
-  // HopToDesk-style viewport sizing: fit (contain), 1:1 (native pixels) or
-  // fill (stretch). Zoom is applied with CSS `zoom`, which keeps scrollbars and
-  // pointer mapping correct (a transform would clip instead of scrolling).
-  const stageFitClass =
-    viewMode === 'stretch'
-      ? 'w-full h-full object-fill'
-      : viewMode === 'original'
-      ? 'max-w-none max-h-none'
-      : 'max-w-full max-h-full object-contain';
-
   const clampZoom = (next: number) => Math.min(3, Math.max(0.5, Math.round(next * 100) / 100));
   const kindLabel =
     session.kind === 'agent'
@@ -1854,15 +1931,34 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
                         Waiting for {session.remoteName}...
                       </h3>
                       <p className="text-xs text-slate-400 mt-1">
-                        Desk ID <span className="font-mono text-slate-200">{formatDeskId(session.remoteId)}</span> — awaiting remote user acceptance or unattended handshake.
+                        Desk ID <span className="font-mono text-slate-200">{formatDeskId(session.remoteId)}</span>
+                        {session.kind === 'agent'
+                          ? ' — contacting the installed agent (no one needs to click Accept).'
+                          : ' — the other device must accept the request and choose the screen to share.'}
                       </p>
+                      {connectingSec >= 12 && (
+                        <div className="mt-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 text-left leading-relaxed">
+                          Still not connected after {connectingSec}s. The relay may be offline, the
+                          agent may have exited, or a firewall is blocking WSS. Check the relay
+                          status in the top bar, then retry — or install the agent on that machine.
+                        </div>
+                      )}
                     </div>
-                    <button
-                      onClick={() => onDisconnect(session.tabId)}
-                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
-                    >
-                      Cancel Request
-                    </button>
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        onClick={onOpenDownload}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-xs font-bold text-white"
+                      >
+                        <DownloadCloud className="w-3.5 h-3.5" />
+                        Install agent
+                      </button>
+                      <button
+                        onClick={() => onDisconnect(session.tabId)}
+                        className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+                      >
+                        Cancel Request
+                      </button>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -1892,8 +1988,11 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  session.status === 'connected' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                  session.status === 'connected' && videoLive
+                    ? 'bg-emerald-400'
+                    : 'bg-amber-400 animate-pulse'
                 }`}
+                title={videoLive ? 'Live picture' : 'Waiting for picture'}
               />
               <MonitorPlay className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <span className="font-semibold text-slate-200 truncate">{session.remoteName}</span>
@@ -1993,7 +2092,8 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
             </div>
           )}
 
-          {/* True remote desktop surface (windowed, letterboxed, zoomable) */}
+          {/* True remote desktop surface — media always fills a definite box, so
+              it can never collapse to zero height (the "blank screen" failure). */}
           <div
             className="relative flex-1 min-h-0 min-w-0 overflow-auto bg-[#04060a]"
             onPointerDown={handleStagePointerDown}
@@ -2011,33 +2111,141 @@ export const SessionViewer: React.FC<SessionViewerProps> = ({
                 : 'default',
             }}
           >
-            <div className="relative flex items-center justify-center min-h-full min-w-full" style={{ zoom }}>
-              {session.kind === 'peer' ? (
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  className={`${stageFitClass} block bg-black`}
-                  style={{ margin: 'auto' }}
-                />
-              ) : (
-                <canvas
-                  ref={canvasRef}
-                  width={1280}
-                  height={720}
-                  className={`${stageFitClass} block bg-[#0b101b]`}
-                  style={{ margin: 'auto' }}
-                />
-              )}
+            {viewMode === 'original' ? (
+              <div
+                className="flex min-h-full min-w-full items-center justify-center"
+                style={{ zoom }}
+              >
+                <div className="relative shrink-0">
+                  {session.kind === 'peer' ? (
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      onPlaying={() => setVideoLive(true)}
+                      onLoadedData={() => setVideoLive(true)}
+                      className="block max-w-none max-h-none bg-black"
+                    />
+                  ) : (
+                    <canvas
+                      ref={canvasRef}
+                      width={1280}
+                      height={720}
+                      className="block max-w-none max-h-none bg-[#0b101b]"
+                    />
+                  )}
+                  <canvas
+                    ref={annotCanvasRef}
+                    width={1280}
+                    height={720}
+                    className="pointer-events-none absolute inset-0 w-full h-full"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="h-full w-full" style={{ zoom }}>
+                <div className="relative h-full w-full">
+                  {session.kind === 'peer' ? (
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      onPlaying={() => setVideoLive(true)}
+                      onLoadedData={() => setVideoLive(true)}
+                      className={`block h-full w-full bg-black ${
+                        viewMode === 'stretch' ? 'object-fill' : 'object-contain'
+                      }`}
+                    />
+                  ) : (
+                    <canvas
+                      ref={canvasRef}
+                      width={1280}
+                      height={720}
+                      className={`block h-full w-full bg-[#0b101b] ${
+                        viewMode === 'stretch' ? 'object-fill' : 'object-contain'
+                      }`}
+                    />
+                  )}
+                  <canvas
+                    ref={annotCanvasRef}
+                    width={1280}
+                    height={720}
+                    className="pointer-events-none absolute inset-0 w-full h-full"
+                  />
+                </div>
+              </div>
+            )}
 
-              {/* Transparent Whiteboard Annotation Overlay */}
-              <canvas
-                ref={annotCanvasRef}
-                width={1280}
-                height={720}
-                className="pointer-events-none absolute inset-0 w-full h-full"
-              />
-            </div>
+            {/* No-signal / first-frame overlay */}
+            {session.status === 'connected' && !videoLive && !annotating && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
+                <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/10 bg-[#0d1119]/95 p-5 text-center shadow-2xl">
+                  {!streamStalled ? (
+                    <>
+                      <RefreshCw className="mx-auto w-6 h-6 text-brand-400 animate-spin" />
+                      <h3 className="mt-2.5 text-sm font-bold text-white">
+                        Waiting for the remote screen…
+                      </h3>
+                      <p className="mt-1 text-[11.5px] leading-relaxed text-slate-400">
+                        {session.kind === 'peer'
+                          ? 'On the other device, accept the request and choose “Entire Screen”.'
+                          : 'The installed agent is connected — asking it for the first frame.'}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mx-auto w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+                        <EyeOff className="w-5 h-5 text-amber-400" />
+                      </div>
+                      <h3 className="mt-2.5 text-sm font-bold text-white">
+                        No screen received
+                      </h3>
+                      <ul className="mt-2 space-y-1 pl-4 pr-1 text-left text-[11px] leading-relaxed text-slate-400 list-disc">
+                        {session.kind === 'peer' ? (
+                          <>
+                            <li>The other tab closed, or “Stop sharing” was pressed.</li>
+                            <li>They shared a different window instead of the whole screen.</li>
+                            <li>A browser tab can only mirror pixels — install the agent for permanent control.</li>
+                          </>
+                        ) : (
+                          <>
+                            <li>Agent offline, restarted, or its PIN changed.</li>
+                            <li>macOS: allow Screen Recording for the agent’s Python.</li>
+                            <li>Linux: X11 session required — Wayland blocks capture.</li>
+                            <li>Blank frames mean the display is locked or asleep.</li>
+                          </>
+                        )}
+                      </ul>
+                      <div className="mt-3.5 flex flex-wrap justify-center gap-2">
+                        <button
+                          onClick={retryStream}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-[11px] font-bold"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Retry
+                        </button>
+                        <button
+                          onClick={onOpenDownload}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold"
+                        >
+                          <DownloadCloud className="w-3.5 h-3.5" />
+                          Install agent
+                        </button>
+                        <button
+                          onClick={() => onDisconnect(session.tabId)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-[11px] font-semibold"
+                        >
+                          <PhoneOff className="w-3.5 h-3.5" />
+                          End
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Whiteboard Floating Palette */}

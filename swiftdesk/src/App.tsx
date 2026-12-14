@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { Monitor, ExternalLink } from 'lucide-react';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
@@ -47,6 +48,11 @@ import type {
   UnattendedConfig,
   UserProfile,
 } from './types';
+
+// Browsers refuse getDisplayMedia inside a cross-origin/embedded frame unless
+// the host page sets allow="display-capture". Detecting it lets us explain the
+// blank screen instead of failing silently.
+const IS_EMBEDDED = typeof window !== 'undefined' && window.self !== window.top;
 
 const DEFAULT_BRANDING: BrandingConfig = {
   appName: 'SwiftDesk',
@@ -647,7 +653,12 @@ export default function App() {
       );
     } catch (err: any) {
       signaling.send({ type: 'call-reject', to: call.from, reason: 'share_cancelled' });
-      notify('Session start failed', err.message || 'Please try again.', 'warning');
+      const detail = IS_EMBEDDED
+        ? 'Screen capture is blocked inside an embedded preview. Open SwiftDesk in its own tab and accept again — or connect to an installed agent.'
+        : err?.name === 'NotAllowedError'
+        ? 'Screen share was cancelled or blocked. Choose “Entire Screen” to share the desktop, or install the agent for unattended access.'
+        : err?.message || 'Please try again.';
+      notify('Session start failed', detail, 'warning');
     }
   };
 
@@ -943,6 +954,26 @@ export default function App() {
         hostingPeerId={hostingPeerId}
         onStopHosting={() => stopHosting(true)}
       />
+
+      {IS_EMBEDDED && (
+        <div className="px-3 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-between gap-2 shrink-0">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Monitor className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">
+              <strong>Preview mode:</strong> browsers block screen capture inside an embedded
+              frame. Use an installed agent for real control, or open in a new tab to test
+              browser screen sharing.
+            </span>
+          </span>
+          <button
+            onClick={() => window.open(window.location.href, '_blank', 'noopener')}
+            className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[10.5px] hover:bg-amber-300"
+          >
+            <ExternalLink className="w-3 h-3" />
+            Open in new tab
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         <div className={`flex-1 flex min-h-0 w-full ${activeTabId === 'home' ? 'flex' : 'hidden'}`}>
