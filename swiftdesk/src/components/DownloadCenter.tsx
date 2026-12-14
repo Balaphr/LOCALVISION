@@ -153,6 +153,12 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
   const [deskIdInput, setDeskIdInput] = useState(localDeskId);
   const [pinInput, setPinInput] = useState('');
   const [aliasInput, setAliasInput] = useState(unattendedConfig?.alias || '');
+  const [captureTest, setCaptureTest] = useState<{
+    state: 'idle' | 'running' | 'ok' | 'error';
+    message?: string;
+  }>({ state: 'idle' });
+  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
+  const canCapture = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia);
 
   const httpBase = useMemo(() => {
     const base = getBasePath();
@@ -242,6 +248,39 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
       a: 'Linux: sudo bash install-linux.sh --uninstall · macOS: bash install-macos.command --uninstall · Windows: run the installer with -Uninstall. All paths also remove the auto-start entry.',
     },
   ];
+
+  const testCapture = async () => {
+    setCaptureTest({ state: 'running' });
+    if (!window.isSecureContext) {
+      setCaptureTest({
+        state: 'error',
+        message: 'This page is not a secure context (HTTPS/localhost), so screen capture is blocked.',
+      });
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setCaptureTest({
+        state: 'error',
+        message: isEmbedded
+          ? 'Blocked: the page is embedded in a frame that does not allow "display-capture". Open SwiftDesk in its own tab.'
+          : 'getDisplayMedia is not available in this browser. Use Chrome, Edge or Safari on HTTPS.',
+      });
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      stream.getTracks().forEach((track) => track.stop());
+      setCaptureTest({
+        state: 'ok',
+        message: 'Screen capture works here. A browser session can stream, but real control still needs the agent.',
+      });
+    } catch (err: any) {
+      setCaptureTest({
+        state: 'error',
+        message: `${err?.name || 'CaptureError'}: ${err?.message || 'capture was blocked or cancelled'}`,
+      });
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -629,6 +668,80 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Diagnostics — why a session may show no screen */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131823] shadow-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+              <ScanLine className="w-4 h-4 text-brand-500" />
+              Screen-capture diagnostics
+            </div>
+            <span className="text-[10.5px] text-slate-400">
+              Run this on the machine you are sitting at
+            </span>
+          </div>
+
+          <div className="mt-3 grid sm:grid-cols-3 gap-2 text-[11px]">
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">Secure context (HTTPS)</span>
+              <span className={window.isSecureContext ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                {window.isSecureContext ? 'yes' : 'no'}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">Embedded frame</span>
+              <span className={isEmbedded ? 'text-amber-500 font-bold' : 'text-emerald-500 font-bold'}>
+                {isEmbedded ? 'yes' : 'no'}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">getDisplayMedia</span>
+              <span className={canCapture ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                {canCapture ? 'available' : 'blocked'}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              onClick={testCapture}
+              disabled={captureTest.state === 'running'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11.5px] font-bold disabled:opacity-60"
+            >
+              <ScanLine className="w-3.5 h-3.5" />
+              {captureTest.state === 'running' ? 'Testing…' : 'Test screen capture'}
+            </button>
+            {isEmbedded && (
+              <button
+                onClick={() => window.open(window.location.href, '_blank', 'noopener')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-[11.5px] font-bold"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+                Open in a new tab
+              </button>
+            )}
+          </div>
+
+          {captureTest.state !== 'idle' && captureTest.message && (
+            <p
+              className={`mt-2.5 text-[11.5px] leading-relaxed ${
+                captureTest.state === 'ok'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : captureTest.state === 'error'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-slate-400'
+              }`}
+            >
+              {captureTest.message}
+            </p>
+          )}
+
+          <p className="mt-2 text-[10.5px] text-slate-400 leading-relaxed">
+            Browsers only allow screen capture from a top-level HTTPS page after a user click.
+            Inside an embedded preview the permission is denied — that is why a browser session
+            can look “blank”. An installed agent never uses this API: it captures the OS directly.
+          </p>
         </div>
 
         {/* FAQ */}

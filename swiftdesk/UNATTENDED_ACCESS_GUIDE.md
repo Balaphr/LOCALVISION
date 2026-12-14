@@ -136,3 +136,34 @@ an audit entry records the attempt.
 - Browsers cannot hide their own sharing bar when they are the host — that is why
   the agent exists. Browser sessions remain available as a quick, temporary
   fallback.
+
+
+---
+
+## 7. "Screen is blank / not visible" — what to check
+
+The viewer now tells you *why* instead of showing a black rectangle:
+
+| What you see | Meaning | Fix |
+|---|---|---|
+| **"Waiting for the remote screen…"** with a spinner | Session is connected, no pixels yet | Agent: wait 2–3 s for the first frame. Peer: the other side must click **Accept & Share My Screen** and pick **Entire Screen**. |
+| **"No screen received"** after ~8 s | No frames arrived at all | Agent: is it still online (Download Apps → installed agents)? macOS Screen Recording? Linux X11? Peer: did they stop sharing / close the tab? |
+| **"Waiting for … Connecting"** > 12 s with amber hint | The call never completed | Relay offline (top bar), agent exited, or WSS blocked by a firewall/proxy. |
+| **Preview mode banner** | The app is embedded in a frame | Browsers deny `getDisplayMedia` inside an iframe. Use **Open in new tab** for a browser session, or connect to an installed agent (no capture API involved). |
+| **"Test screen capture"** fails in Download Apps | Environment cannot capture | The message shows the exact error (`NotAllowedError`, missing `getDisplayMedia`, insecure context, …). |
+
+Why the *agent* path is different: it never calls `getDisplayMedia`. The agent
+captures the framebuffer with mss and pushes JPEG frames over WSS, so embedding,
+autoplay policies, the picker and the sharing bar are all irrelevant. If the
+agent is online and permitted, the picture appears.
+
+Common agent-side causes of an empty/black picture:
+
+1. **macOS** — Screen Recording permission not granted to the agent's Python
+   binary (System Settings → Privacy & Security → Screen Recording), then restart
+   the agent (`launchctl kickstart -k gui/$(id -u)/com.swiftdesk.agent`).
+2. **Linux Wayland** — compositors block framebuffer capture; log in with X11.
+3. **Locked/asleep display** — the OS renders a blank framebuffer; wake it.
+4. **No display / headless server** — there is nothing to capture.
+5. **Agent started as a system service without `DISPLAY`** — reinstall with the
+   provided script (it sets `DISPLAY=:0` and runs as the desktop user).

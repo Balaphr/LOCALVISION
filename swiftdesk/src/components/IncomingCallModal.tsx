@@ -156,6 +156,22 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
             </div>
           </div>
 
+          {/* Embedded previews cannot capture the screen (no display-capture allow) */}
+          {typeof window !== 'undefined' && window.self !== window.top && (
+            <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed flex items-start justify-between gap-2">
+              <span>
+                <strong>Embedded preview:</strong> the browser will block screen capture here.
+                Open SwiftDesk in its own tab first (or install the agent for unattended access).
+              </span>
+              <button
+                onClick={() => window.open(window.location.href, '_blank', 'noopener')}
+                className="shrink-0 px-2 py-1 rounded bg-amber-400 text-slate-950 font-bold text-[10.5px]"
+              >
+                New tab
+              </button>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="space-y-2 pt-1">
             {/* PRIMARY: real screen — Desk ID sessions MUST show the target's
