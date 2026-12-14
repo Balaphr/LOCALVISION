@@ -58,10 +58,29 @@ KEY_MAP = {
     "PageDown": "pagedown",
     " ": "space",
     "Control": "ctrl",
+    "ControlLeft": "ctrl",
+    "ControlRight": "ctrl",
     "Shift": "shift",
+    "ShiftLeft": "shift",
+    "ShiftRight": "shift",
     "Alt": "alt",
+    "AltLeft": "alt",
+    "AltRight": "alt",
     "Meta": "win" if platform.system() == "Windows" else "command",
+    "OS": "win" if platform.system() == "Windows" else "command",
+    "CapsLock": "capslock",
+    "NumLock": "numlock",
+    "ScrollLock": "scrolllock",
+    "PrintScreen": "printscreen",
+    "Pause": "pause",
+    "Insert": "insert",
 }
+for _i in range(1, 25):
+    KEY_MAP[f"F{_i}"] = f"f{_i}"
+
+PUNCTUATION = {"+": "plus", "-": "minus", "*": "multiply", "/": "divide", ".": "decimal"}
+MODIFIERS = {"ctrl", "shift", "alt", "win", "command"}
+_held_keys = set()
 
 
 class PrivacyOverlay:
@@ -257,7 +276,25 @@ async def run_agent(args):
                             if msg.get("from") == active_peer["id"]:
                                 print(f"[Session] Controller {active_peer['id']} disconnected.")
                                 active_peer["id"] = None
+                                for _hk in list(_held_keys):
+                                    try: pyautogui.keyUp(_hk)
+                                    except Exception: pass
+                                    _held_keys.discard(_hk)
                                 privacy.set_active(False)
+
+                        elif mtype == "clipboard-sync" and msg.get("from") == active_peer["id"]:
+                            _txt = msg.get("text", "") or ""
+                            if _txt:
+                                try:
+                                    import subprocess as _sp
+                                    if platform.system() == "Darwin":
+                                        _sp.run(["pbcopy"], input=_txt.encode(), check=False)
+                                    elif platform.system() == "Windows":
+                                        _sp.run(["clip"], input=_txt.encode(), check=False)
+                                    else:
+                                        _sp.run(["xclip", "-selection", "clipboard"], input=_txt.encode(), check=False)
+                                except Exception:
+                                    pyautogui.write(_txt, interval=0.002)
 
                         elif mtype == "remote-input" and msg.get("from") == active_peer["id"]:
                             payload = msg.get("payload", {})
@@ -272,23 +309,45 @@ async def run_agent(args):
 
                             try:
                                 if action == "move":
-                                    pyautogui.moveTo(px, py)
+                                    pyautogui.moveTo(px, py, _pause=False)
                                 elif action == "mousedown":
                                     btn = "right" if payload.get("button") == 2 else ("middle" if payload.get("button") == 1 else "left")
-                                    pyautogui.mouseDown(px, py, button=btn)
+                                    pyautogui.mouseDown(px, py, button=btn, _pause=False)
                                 elif action == "mouseup":
                                     btn = "right" if payload.get("button") == 2 else ("middle" if payload.get("button") == 1 else "left")
-                                    pyautogui.mouseUp(px, py, button=btn)
+                                    pyautogui.mouseUp(px, py, button=btn, _pause=False)
                                 elif action == "wheel":
-                                    dy = int(-float(payload.get("deltaY", 0)) / 30)
-                                    pyautogui.scroll(dy)
-                                elif action == "keydown":
-                                    key = payload.get("key", "")
-                                    mapped = KEY_MAP.get(key)
-                                    if mapped:
-                                        pyautogui.press(mapped)
-                                    elif len(key) == 1:
-                                        pyautogui.write(key)
+                                    if payload.get("deltaX"):
+                                        pyautogui.hscroll(int(-float(payload.get("deltaX", 0)) / 120))
+                                    if payload.get("deltaY"):
+                                        pyautogui.scroll(int(-float(payload.get("deltaY", 0)) / 120))
+                                elif action in ("keydown", "keyup"):
+                                    key = payload.get("key", "") or ""
+                                    mapped = KEY_MAP.get(key) or PUNCTUATION.get(key) or (key if len(key) == 1 else None)
+                                    if mapped in MODIFIERS:
+                                        if action == "keydown":
+                                            if mapped not in _held_keys:
+                                                pyautogui.keyDown(mapped)
+                                                _held_keys.add(mapped)
+                                        elif mapped in _held_keys:
+                                            pyautogui.keyUp(mapped)
+                                            _held_keys.discard(mapped)
+                                    elif action == "keydown" and not payload.get("repeat"):
+                                        mods = []
+                                        if payload.get("ctrlKey"): mods.append("ctrl")
+                                        if payload.get("altKey"): mods.append("alt")
+                                        if payload.get("shiftKey"): mods.append("shift")
+                                        if payload.get("metaKey"): mods.append("win" if platform.system() == "Windows" else "command")
+                                        if mods and mapped:
+                                            for _m in mods: pyautogui.keyDown(_m)
+                                            pyautogui.press(mapped)
+                                            for _m in reversed(mods): pyautogui.keyUp(_m)
+                                        elif len(key) == 1:
+                                            pyautogui.write(key)
+                                        elif mapped:
+                                            pyautogui.press(mapped)
+                                elif action == "text":
+                                    pyautogui.write(str(payload.get("text", "")), interval=0.002)
                             except Exception as inp_err:
                                 print(f"[Input warning] {inp_err}")
 

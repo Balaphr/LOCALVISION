@@ -89,7 +89,7 @@ export function LandingPage({ onAuthenticated }: Props) {
           <div className="gateway-heading">
             <span className="gateway-kicker"><i /> BALA SOFTWARE · DIGITAL WORKSPACES</span>
             <h1 id="workspace-gateway-title">Choose your <span>workspace.</span></h1>
-            <p>Two distinct experiences. One simple place to begin.</p>
+            <p>Three distinct experiences. One simple place to begin.</p>
           </div>
 
           <div className="workspace-card-grid">
@@ -136,9 +136,33 @@ export function LandingPage({ onAuthenticated }: Props) {
                 <span className="workspace-card-footnote">PHOTOS · VIDEOS · CLOUD</span>
               </span>
             </a>
+
+            <a className="workspace-card workspace-card-desk" href="https://balasoftware.in/swiftdesk/" target="_blank" rel="noopener noreferrer" aria-label="Open SwiftDesk remote desktop in a new tab">
+              <span className="workspace-card-head">
+                <span className="workspace-card-tag">03 <i /> REMOTE DESKTOP</span>
+                <span className="workspace-card-status desk-status"><i /> LIVE RELAY</span>
+              </span>
+              <span className="workspace-art workspace-art-desk" aria-hidden="true">
+                <span className="desk-art-orbit desk-orbit-a" />
+                <span className="desk-art-screen">
+                  <span className="desk-art-bar"><i /><i /><i /></span>
+                  <span className="desk-art-cursor">↖</span>
+                  <span className="desk-art-link" />
+                </span>
+                <span className="desk-art-glint" />
+              </span>
+              <span className="workspace-card-copy">
+                <span className="workspace-card-title desk-title">Swift<span>Desk</span></span>
+                <span className="workspace-card-description">Ultra-fast remote desktop — connect by 9-digit Desk ID, real screen sharing, files &amp; unattended access.</span>
+              </span>
+              <span className="workspace-card-foot">
+                <span className="workspace-card-launch">Open SwiftDesk <b>↗</b></span>
+                <span className="workspace-card-footnote">DESK ID · WEBRTC · UNATTENDED</span>
+              </span>
+            </a>
           </div>
 
-          <div className="gateway-footer"><span>SELECT A PLATFORM TO CONTINUE</span><span>01 / 02</span></div>
+          <div className="gateway-footer"><span>SELECT A PLATFORM TO CONTINUE</span><span>01 / 03</span></div>
         </div>
       </section>
 

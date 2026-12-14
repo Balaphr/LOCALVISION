@@ -1,0 +1,18 @@
+# DriveSelf proxy Worker — ADDITIVE ONLY. Proxies /driveself* to the PC Tunnel origin.
+# The localvision Worker (wrangler.toml, route balasoftware.in/*) is unchanged.
+# NOTE: frontend links use balasoftware.in/driveself — this route keeps that working.
+# The .com host (balasoftware.com/driveself) needs its own zone route if ever added.
+name = "driveself-proxy"
+compatibility_date = "2026-11-19"
+main = "../cloudflare/driveself-proxy.ts"
+workers_dev = true
+
+# More specific than localvision's balasoftware.in/* — Cloudflare routes
+# /driveself* here and everything else (incl. /swiftdesk*) to its own Worker.
+[[routes]]
+pattern = "balasoftware.in/driveself*"
+zone_name = "balasoftware.in"
+
+[vars]
+SWIFTDESK_ORIGIN = "https://drive-origin.balasoftware.in"
+DRIVESELF_ORIGIN = "https://drive-origin.balasoftware.in"
