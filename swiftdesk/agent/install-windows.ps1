@@ -12,7 +12,8 @@
   powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Id 123456789 -Pin 4321
 
 .NOTES
-  Installer placeholders (__SWIFTDESK_*) are filled by the SwiftDesk server.
+  Relay URL, HTTP base, Desk ID and PIN below are injected by the SwiftDesk
+  server when the installer is downloaded.
 #>
 param(
   [string]$Server = "__SWIFTDESK_SERVER__",
@@ -24,6 +25,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Windows PowerShell 5.1 negotiates TLS 1.0 on some builds, which modern hosts
+# reject. Force TLS 1.2 before any download (agent, requirements, Python).
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.ServicePointManager]::SecurityProtocol
+} catch { }
+
 $TaskName   = "SwiftDesk Agent"
 $RootDir    = Join-Path $env:LOCALAPPDATA "SwiftDesk"
 $InstallDir = Join-Path $RootDir "agent"

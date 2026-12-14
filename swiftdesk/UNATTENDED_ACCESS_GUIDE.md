@@ -167,3 +167,42 @@ Common agent-side causes of an empty/black picture:
 4. **No display / headless server** — there is nothing to capture.
 5. **Agent started as a system service without `DISPLAY`** — reinstall with the
    provided script (it sets `DISPLAY=:0` and runs as the desktop user).
+
+
+---
+
+## 8. Platform support — what is actually downloadable and installable
+
+| Platform | Artifact | Installs | Auto-start | Notes |
+|---|---|---|---|---|
+| **Windows 10 / 11** (x64, ARM64) | `Install-SwiftDesk-Agent.ps1` | agent + venv under `%LOCALAPPDATA%\SwiftDesk` | Scheduled Task (RunLevel Highest, falls back to Limited) | Forces TLS 1.2 before downloads; installs Python via winget or the official installer if missing; `-Uninstall` removes it |
+| **macOS 12+** (Intel & Apple silicon) | `Install-SwiftDesk-Agent.command` | agent + venv under `~/Library/Application Support/SwiftDesk` | LaunchAgent (`KeepAlive`, `RunAtLoad`) | Needs **Screen Recording** + **Accessibility**; run with `bash` (browser downloads lose the +x bit) |
+| **Linux** (Ubuntu, Debian, Fedora, RHEL, Arch, openSUSE) | `install-swiftdesk-agent.sh` | agent + venv in `/opt/swiftdesk-agent` | `systemd` service, `Restart=always` | Installs python3/venv/tk; capture needs an **X11** session — Wayland shows "no screen received" |
+| **Android** | PWA (`manifest.webmanifest`) | Chrome → ⋮ → *Install app* | Android launcher | Controller/viewer; no APK required |
+| **iPhone / iPad** | PWA (Safari → Share → *Add to Home Screen*) | full-screen web app | iOS home screen | Controller/viewer; no App Store download required |
+
+Phones are **controllers**: they drive installed desktop agents. Mobile operating
+systems do not allow a background service to capture their own framebuffer, so no
+platform (including HopToDesk) can offer unattended *control of* an iPhone/Android
+screen from a web page.
+
+### Checksums
+
+`/api/agent/manifest` returns `bytes` + `sha256` **of the exact bytes the
+`downloadUrl` serves** — including any `id`, `pin` and `alias` you typed in the
+Download Center. Verify with:
+
+```bash
+curl -fsSL "https://HOST/swiftdesk/api/agent/installer/linux?id=123456789" -o agent.sh
+sha256sum agent.sh      # equals manifest.platforms[].sha256
+```
+
+### Agent resilience
+
+- `--print-id` and `--help` work even with **no GUI libraries** installed (the
+  installer calls `--print-id` to report the Desk ID).
+- `pyautogui` is optional: without it the agent still streams in **view-only**
+  mode instead of refusing to start.
+- A missing framebuffer (headless, Wayland, locked screen) no longer drops the
+  relay connection — the machine stays online and the viewer shows
+  *"No screen received"* with the reason.
