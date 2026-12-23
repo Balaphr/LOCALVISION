@@ -118,3 +118,23 @@ npm run deploy
 ```
 
 Then open `https://balasoftware.in/moibook/` and sign in.
+
+### Moi Book local run (test pannalam)
+
+```bash
+# 1) frontend dependencies (one time)
+npm --prefix frontend install
+
+# 2) local secrets — .dev.vars (gitignored)
+#    ADMIN_PASSWORD=<your test password>
+#    ENCRYPTION_KEY=<any long random string>
+#    SECRET_KEY=<any long random string>
+
+# 3) local D1 database
+npx wrangler d1 execute localvision --local --file=cloudflare/schema.sql
+
+# 4) run (API + frontend together on port 8787; frontend auto-builds if missing)
+npx wrangler dev
+```
+
+Open `http://localhost:8787/moibook/` and sign in with `admin` + the `ADMIN_PASSWORD` from `.dev.vars`. Note: `npm run dev` (Vite on 5173) is only for the legacy FastAPI backend — Moi Book needs `npx wrangler dev`.
