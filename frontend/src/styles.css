@@ -973,3 +973,5 @@ html[data-density="compact"] .panel,html[data-density="compact"] .settings-panel
   .moi-card-value { font-size: 32px; }
   .moi-voice-controls { flex-direction: column; }
 }
+
+.moi-created { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #f5c518; color: #1a1405; font-size: 16px; font-weight: 800; }

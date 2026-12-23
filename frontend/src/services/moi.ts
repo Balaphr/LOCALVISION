@@ -1,4 +1,4 @@
-import type { MoiAskResult, MoiEntry, MoiEntryInput, MoiEvent, MoiScannedEntry, MoiSummary } from "../types/moi";
+import type { GoldEntry, GoldEntryInput, GoldSummary, MoiAskResult, MoiEntry, MoiEntryInput, MoiEvent, MoiScannedEntry, MoiSummary } from "../types/moi";
 
 const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
   const headers = new Headers(options?.headers);
@@ -30,4 +30,14 @@ export const moiApi = {
   removeEvent: (id: number) => request<void>(`/api/moi/events/${id}`, { method: "DELETE" }),
   ask: (question: string) => request<MoiAskResult>("/api/moi/ask", { method: "POST", body: JSON.stringify({ question }) }),
   parseScan: (text: string) => request<{ entries: MoiScannedEntry[]; count: number }>("/api/moi/scan/parse", { method: "POST", body: JSON.stringify({ text }) })
+};
+
+export const goldApi = {
+  summary: () => request<GoldSummary>("/api/moi/gold/summary"),
+  entries: (filters: { direction?: string; status?: string; q?: string; event_id?: number } = {}) =>
+    request<GoldEntry[]>(`/api/moi/gold/entries?${queryString(filters)}`),
+  create: (input: GoldEntryInput) => request<GoldEntry>("/api/moi/gold/entries", { method: "POST", body: JSON.stringify(input) }),
+  update: (id: number, input: Partial<GoldEntryInput>) =>
+    request<GoldEntry>(`/api/moi/gold/entries/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  remove: (id: number) => request<void>(`/api/moi/gold/entries/${id}`, { method: "DELETE" })
 };

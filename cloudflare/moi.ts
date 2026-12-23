@@ -116,6 +116,17 @@ const cleanKind = (value: any): string => {
   const kind = String(value ?? "wedding").toLowerCase();
   return ["wedding", "funeral", "birthday", "other"].includes(kind) ? kind : "other";
 };
+const MAX_GRAMS = 100000; // 100 kg safety cap
+const cleanGrams = (value: any): number => {
+  const n = Number(fromTamilDigits(String(value ?? "0")).replace(/[^\d.]/g, ""));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(Math.round(n * 100) / 100, MAX_GRAMS);
+};
+const cleanPurity = (value: any): string => {
+  const purity = String(value ?? "22K").trim().toUpperCase();
+  return ["24K", "22K", "18K"].includes(purity) ? purity : "22K";
+};
+const cleanItemType = (value: any): string => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
 
 const moiView = async (env: any, entry: any) => ({
   id: entry.id,
@@ -126,6 +137,25 @@ const moiView = async (env: any, entry: any) => ({
   amount: Number(entry.amount ?? 0),
   returned_amount: Number(entry.returned_amount ?? 0),
   balance: Math.max(0, Number(entry.amount ?? 0) - Number(entry.returned_amount ?? 0)),
+  status: entry.status,
+  entry_date: entry.entry_date ?? null,
+  notes: (await decryptSecret(entry.notes_enc, env.ENCRYPTION_KEY || env.SECRET_KEY)) ?? "",
+  source: entry.source ?? "manual",
+  created_at: entry.created_at,
+  updated_at: entry.updated_at
+});
+
+const goldView = async (env: any, entry: any) => ({
+  id: entry.id,
+  event_id: entry.event_id ?? null,
+  person: entry.person,
+  phone: entry.phone ?? "",
+  direction: entry.direction,
+  grams: Number(entry.grams ?? 0),
+  purity: entry.purity ?? "22K",
+  item_type: entry.item_type ?? "",
+  returned_grams: Number(entry.returned_grams ?? 0),
+  balance_grams: Math.max(0, Number(entry.grams ?? 0) - Number(entry.returned_grams ?? 0)),
   status: entry.status,
   entry_date: entry.entry_date ?? null,
   notes: (await decryptSecret(entry.notes_enc, env.ENCRYPTION_KEY || env.SECRET_KEY)) ?? "",
@@ -172,6 +202,36 @@ const insertEntry = async (env: any, user: any, data: any, source: string): Prom
   return first(env.DB, "SELECT * FROM moi_entries WHERE user_id=? ORDER BY id DESC LIMIT 1", user.id);
 };
 
+const insertGoldEntry = async (env: any, user: any, data: any, source: string): Promise<any> => {
+  const person = cleanPerson(data.person);
+  const grams = cleanGrams(data.grams);
+  const direction = cleanDirection(data.direction);
+  const returned = Math.min(cleanGrams(data.returned_grams), grams);
+  const status = returned >= grams && grams > 0 ? "settled" : cleanStatus(data.status);
+  const notes = String(data.notes ?? "").slice(0, 500);
+  await run(
+    env.DB,
+    `INSERT INTO gold_entries (user_id,event_id,person,phone,direction,grams,purity,item_type,returned_grams,status,entry_date,notes_enc,source,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    user.id,
+    Number.isFinite(Number(data.event_id)) && Number(data.event_id) > 0 ? Number(data.event_id) : null,
+    person,
+    cleanPhone(data.phone),
+    direction,
+    grams,
+    cleanPurity(data.purity),
+    cleanItemType(data.item_type),
+    returned,
+    status,
+    cleanDate(data.entry_date) || stamp().slice(0, 10),
+    await encryptSecret(notes || null, env.ENCRYPTION_KEY || env.SECRET_KEY),
+    source,
+    stamp(),
+    stamp()
+  );
+  return first(env.DB, "SELECT * FROM gold_entries WHERE user_id=? ORDER BY id DESC LIMIT 1", user.id);
+};
+
 // ---------------------------------------------------------------------------
 // Notebook photo scan — parse OCR text into structured entries
 // ---------------------------------------------------------------------------
@@ -179,10 +239,12 @@ const insertEntry = async (env: any, user: any, data: any, source: string): Prom
 const DIRECTION_GIVEN = /கொடுத்த|குடுத்த|கொடுத்தேன்|குடுத்தேன்|koduth|given|kuduth/i;
 const DIRECTION_RECEIVED = /வாங்க|வச்ச|வைத்த|vaang|received|vach/i;
 
-export const parseScanText = (rawText: string): { person: string; amount: number; direction: string; phone: string; raw: string }[] => {
+const GRAM_WORD = /கிராம்|grams?|\bg\b/i;
+
+export const parseScanText = (rawText: string): { person: string; amount: number; kind: "moi" | "gold"; direction: string; phone: string; raw: string }[] => {
   const text = fromTamilDigits(String(rawText ?? ""));
   const lines = text.split(/\r?\n/);
-  const entries: { person: string; amount: number; direction: string; phone: string; raw: string }[] = [];
+  const entries: { person: string; amount: number; kind: "moi" | "gold"; direction: string; phone: string; raw: string }[] = [];
 
   for (const line of lines) {
     const raw = line.trim();
@@ -190,8 +252,10 @@ export const parseScanText = (rawText: string): { person: string; amount: number
 
     const phoneMatch = raw.match(/(?:\+?91[\s-]?)?([6-9]\d{9})\b/);
     const phone = phoneMatch ? phoneMatch[1] : "";
+    const kind: "moi" | "gold" = GRAM_WORD.test(raw) ? "gold" : "moi";
 
-    // Amount: first plausible number (>= 10) that is not a phone number.
+    // Amount: first plausible number that is not a phone number.
+    // Moi needs >= 10 rupees; gold allows small weights like 2.5 grams.
     let amount = 0;
     let amountToken = "";
     const numberPattern = /\d[\d,]*(?:\.\d+)?/g;
@@ -200,8 +264,9 @@ export const parseScanText = (rawText: string): { person: string; amount: number
       const token = match[0];
       const value = Number(token.replace(/,/g, ""));
       if (phone && token.replace(/,/g, "") === phone) continue;
-      if (value >= 10 && value <= MAX_AMOUNT) {
-        amount = Math.round(value);
+      const plausible = kind === "gold" ? value >= 0.5 && value <= MAX_GRAMS : value >= 10 && value <= MAX_AMOUNT;
+      if (plausible) {
+        amount = kind === "gold" ? Math.round(value * 100) / 100 : Math.round(value);
         amountToken = token;
         break;
       }
@@ -217,6 +282,7 @@ export const parseScanText = (rawText: string): { person: string; amount: number
       .replace(/₹/g, " ")
       .replace(/\/-/g, " ")
       .replace(/ரூபாய்|ரூபா|rs\.?|inr/gi, " ")
+      .replace(/கிராம்|grams?|\bg\b/gi, " ")
       .replace(/கொடுத்தேன்|குடுத்தேன்|வாங்கினேன்|வச்சிருக்கேன்|கொடுத்த|குடுத்த|வாங்க|வச்ச|koduthen|vaanginen|given|received/gi, " ")
       .replace(/^[\s\-–—•·*|]+/, "")
       .replace(/[\s\-–—•·*|]+$/, "")
@@ -226,7 +292,7 @@ export const parseScanText = (rawText: string): { person: string; amount: number
     name = name.replace(/^\d{1,3}[\.\)]\s*/, "").trim();
     if (!name || name.length < 2) continue;
 
-    entries.push({ person: name.slice(0, 120), amount, direction, phone, raw });
+    entries.push({ person: name.slice(0, 120), amount, kind, direction, phone, raw });
     if (entries.length >= 200) break;
   }
   return entries;
@@ -257,9 +323,111 @@ const listAnswer = (title: string, rows: any[], emptyText: string): string => {
   return `${title} மொத்தம் ${toTamilDigits(String(rows.length))} பேருக்கு ₹${tamilAmount(total)}. ${names}${more}.`;
 };
 
+// ---------------------------------------------------------------------------
+// Gold (nagai) helpers
+// ---------------------------------------------------------------------------
+
+const tamilGrams = (value: number): string => toTamilDigits(String(Math.round(Number(value ?? 0) * 100) / 100));
+
+const describeGold = (entry: any): string => {
+  const who = entry.person;
+  const grams = tamilGrams(Number(entry.grams ?? 0));
+  const item = entry.item_type ? ` (${entry.item_type})` : "";
+  if (entry.direction === "received") {
+    if (entry.status === "settled") return `${who} உங்களுக்கு ${grams} கிராம் நகை${item} வச்சிருந்தாரு. நீங்க திரும்ப செஞ்சாச்சு.`;
+    const balance = tamilGrams(Math.max(0, Number(entry.grams ?? 0) - Number(entry.returned_grams ?? 0)));
+    return `${who} உங்களுக்கு ${grams} கிராம் நகை${item} வச்சிருக்காரு. இன்னும் ${balance} கிராம் திரும்ப செய்யணும்.`;
+  }
+  if (entry.status === "settled") return `நீங்க ${who}-க்கு ${grams} கிராம் நகை${item} கொடுத்திருந்தீங்க. அவரு திரும்ப செஞ்சாச்சு.`;
+  const balance = tamilGrams(Math.max(0, Number(entry.grams ?? 0) - Number(entry.returned_grams ?? 0)));
+  return `நீங்க ${who}-க்கு ${grams} கிராம் நகை${item} கொடுத்திருக்கீங்க. அவரு இன்னும் ${balance} கிராம் திரும்ப செய்யணும்.`;
+};
+
+const goldListAnswer = (title: string, rows: any[], emptyText: string): string => {
+  if (!rows.length) return emptyText;
+  const total = rows.reduce((sum, row) => sum + Math.max(0, Number(row.grams ?? 0) - Number(row.returned_grams ?? 0)), 0);
+  const names = rows.slice(0, 5).map((row) => `${row.person} ${tamilGrams(Math.max(0, Number(row.grams ?? 0) - Number(row.returned_grams ?? 0)))} கிராம்`).join(", ");
+  const more = rows.length > 5 ? `, மற்றும் ${toTamilDigits(String(rows.length - 5))} பேர்` : "";
+  return `${title} மொத்தம் ${toTamilDigits(String(rows.length))} பேருக்கு ${tamilGrams(total)} கிராம். ${names}${more}.`;
+};
+
+// ---------------------------------------------------------------------------
+// Voice command parser — statements like "Sandy ku inaiku naan 8 gram senjirukan"
+// become a saved entry. Questions (evlo / yaar / irukka / ?) are never commands.
+// ---------------------------------------------------------------------------
+
+// Word-boundaried Latin markers: bare "irukka" would match inside "vachirukkan".
+const QUESTION_MARKERS = /\bevlo\b|\byaar\b|\bevar\b|\bsollu\b|\bpaaru\b|\bpaarunga\b|\birukka\b|\birukkena\b|senjirukkena|vachirukkena|\?|எவ்வளவு|யாரு|எவர்|சொல்லு|பாரு|இருக்கா|செஞ்சிருக்கேனா|வச்சிருக்கேனா/;
+
+const parseVoiceCommand = (q: string, persons: string[]): { kind: "moi" | "gold"; person: string; amount: number; direction: string; date: string; purity: string; item_type: string } | null => {
+  if (QUESTION_MARKERS.test(q)) return null;
+
+  // Amount: gram-suffixed number => gold, otherwise moi rupees.
+  const gramMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:கிராம்|grams?|g)\b/);
+  const plainMatch = q.match(/(\d+(?:\.\d+)?)/);
+  const kind: "moi" | "gold" = gramMatch ? "gold" : "moi";
+  const amount = gramMatch ? Number(gramMatch[1]) : plainMatch ? Number(plainMatch[1]) : 0;
+  if (!amount || amount <= 0) return null;
+  if (kind === "moi" && amount < 10) return null;
+  if (kind === "gold" && (amount < 0.5 || amount > MAX_GRAMS)) return null;
+
+  // Must sound like a statement of action, not a question.
+  const hasVerb = /செஞ்சிருக்கேன்|செஞ்சிருக்கான்|செஞ்சிருக்கா|செஞ்சேன்|செஞ்சிருக்கீங்க|கொடுத்திருக்கேன்|கொடுத்தேன்|குடுத்திருக்கேன்|குடுத்தேன்|வச்சிருக்கேன்|வச்சிருக்கான்|வச்சிருக்கா|வச்சிருக்கீங்க|senjirukan|senjen|koduthirukken|koduthen|kuduthirukken|vachirukken|vachirukkan|add pannu|save pannu|update pannu|podunga|add pannunga/.test(q);
+  if (!hasVerb) return null;
+
+  // Person: known name first, then "X ku ..." / "naan X ku ..." patterns.
+  let person = "";
+  for (const name of persons) {
+    const needle = normalize(name);
+    if (needle && q.includes(needle) && needle.length > person.length) person = name;
+  }
+  if (!person) {
+    const beforeKu = q.match(/^(.+?)\s+(?:ku|kuda|kitta|கு|கிட்ட|கிட)(?=$|\s)/);
+    const afterNaan = q.match(/\bnaan\s+(.+?)\s+(?:ku|kuda|kitta|கு|கிட்ட|கிட)(?=$|\s)/);
+    const raw = (afterNaan ? afterNaan[1] : beforeKu ? beforeKu[1] : "").trim();
+    person = raw.replace(/^(inaiku|nethu|naalaiku|today|yesterday)\s+/i, "").trim();
+  }
+  if (!person || person.length < 2) return null;
+
+  // Direction: "naan ... senjirukan/koduthen" => I gave. "X vachirukkan" => received.
+  const direction = /\bnaan\b/.test(q) && /செஞ்ச|கொடுத்த|குடுத்த|senj|koduth|kuduth/.test(q) ? "given" : /வச்சிருக்கான்|வச்சிருக்கா|கொடுத்திருக்கான்|vachirukkan/.test(q) ? "received" : /\bnaan\b/.test(q) ? "given" : "received";
+
+  // Date words.
+  const dayOffset = /nethu|நேத்து|yesterday/.test(q) ? -1 : /naalaiku|நாளைக்கு|tomorrow/.test(q) ? 1 : 0;
+  const date = new Date(Date.now() + dayOffset * 86400000).toISOString().slice(0, 10);
+
+  const purity = /24\s*k/.test(q) ? "24K" : /18\s*k/.test(q) ? "18K" : "22K";
+  const item_type = /chain|செயின்/.test(q) ? "Chain" : /ring|மோதிரம்/.test(q) ? "Ring" : /bangle|வளையல்/.test(q) ? "Bangle" : /earring|காதணி/.test(q) ? "Earring" : /necklace|நெக்லஸ்|மாலை/.test(q) ? "Necklace" : "";
+  const displayName = person.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+
+  return { kind, person: displayName, amount, direction, date, purity, item_type };
+};
+
 const answerQuestion = async (env: any, user: any, question: string) => {
   const q = normalize(question);
-  const persons = (await all(env.DB, "SELECT DISTINCT person FROM moi_entries WHERE user_id=? ORDER BY person LIMIT 500", user.id)).map((row: any) => String(row.person));
+  const [moiPersons, goldPersons] = await Promise.all([
+    all(env.DB, "SELECT DISTINCT person FROM moi_entries WHERE user_id=? ORDER BY person LIMIT 500", user.id),
+    all(env.DB, "SELECT DISTINCT person FROM gold_entries WHERE user_id=? ORDER BY person LIMIT 500", user.id)
+  ]);
+  const persons = [...new Set([...moiPersons.map((r: any) => String(r.person)), ...goldPersons.map((r: any) => String(r.person))])];
+
+  // 0) Voice command — a statement that updates data, e.g.
+  //    "Sandy ku inaiku naan 8 gram senjirukan" -> save + confirm.
+  const command = parseVoiceCommand(q, persons);
+  if (command) {
+    const payload = { person: command.person, direction: command.direction, entry_date: command.date, source: "voice" };
+    if (command.kind === "gold") {
+      const row = await insertGoldEntry(env, user, { ...payload, grams: command.amount, purity: command.purity, item_type: command.item_type }, "voice");
+      const view = await goldView(env, row);
+      const balance = view.balance_grams;
+      const answer = `✓ Update panitten! ${command.person}-ku ${tamilGrams(command.amount)} கிராம் நகை (${command.purity}) add panniten. Ippo ${command.person} balance: ${tamilGrams(balance)} கிராம் ${command.direction === "given" ? "thirumba varanum" : "thirumba seiyanum"}.`;
+      return { intent: "command_gold", answer_ta: answer, matches: [], created: view, created_kind: "gold" as const };
+    }
+    const row = await insertEntry(env, user, { ...payload, amount: command.amount }, "voice");
+    const view = await moiView(env, row);
+    const answer = `✓ Update panitten! ${command.person} ₹${tamilAmount(command.amount)} மொய் add panniten. Ippo ${command.person} balance: ₹${tamilAmount(view.balance)} ${command.direction === "given" ? "thirumba varanum" : "thirumba seiyanum"}.`;
+    return { intent: "command_moi", answer_ta: answer, matches: [], created: view, created_kind: "moi" as const };
+  }
 
   // Find a known person mentioned in the question (longest match wins).
   let matchedPerson = "";
@@ -272,40 +440,97 @@ const answerQuestion = async (env: any, user: any, question: string) => {
   // Fallback: extract a name before Tamil/Tanglish suffix words.
   if (!matchedPerson) {
     const extracted = q.match(/(?:^|\s)([\u0B80-\u0BFFa-z][\u0B80-\u0BFFa-z ]{1,30}?)\s+(?:கிட்ட|கிட|கு|ஐ|ஆ|யார்|எவர்|இடம்|கோ|kitta|kuda|ku|ai|a|yaar|evar|idam|ko)(?=$|\s)/);
-    if (extracted) matchedPerson = extracted[1].trim();
+    const candidate = extracted ? extracted[1].trim() : "";
+    if (candidate && !["yaar", "evar", "யார்", "எவர்", "ellame", "motham", "total"].includes(candidate)) matchedPerson = candidate;
   }
 
   const amountInQuestion = (() => {
     const m = q.match(/\b(\d{2,9})\b/);
     return m ? Number(m[1]) : 0;
   })();
+  const gramsInQuestion = (() => {
+    const m = q.match(/(\d+(?:\.\d+)?)\s*(?:கிராம்|grams?|g)\b/);
+    return m ? Number(m[1]) : 0;
+  })();
+  const wantsGold = /நகை|தங்கம்|கிராம்|nagai|gold|gram/.test(q);
 
   const pending = async (direction: string) =>
     all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? AND direction=? AND status='pending' ORDER BY created_at DESC", user.id, direction);
+  const pendingGold = async (direction: string) =>
+    all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? AND direction=? AND status='pending' ORDER BY created_at DESC", user.id, direction);
 
-  // 1) Person-specific question: "Ramu kitta evlo moi vachirukken?" / "already moi vachirukken, paarunga"
-  if (matchedPerson) {
-    const rows = await all(
-      env.DB,
-      "SELECT * FROM moi_entries WHERE user_id=? AND lower(person) LIKE ? ORDER BY created_at DESC LIMIT 20",
-      user.id,
-      `%${matchedPerson}%`
-    );
-    if (!rows.length) {
-      return { intent: "person_not_found", answer_ta: `“${matchedPerson}” அப்படின்னு எந்த மொய்யும் என்கிட்ட இல்லை. பேரை மறுபடி சொல்லுங்க.`, matches: [] };
+  // 1) Full detail — "yaar yaar ithu varaikum senjirukanga?" (moi + gold).
+  //    Checked before person matching so "yaar" is never taken as a name.
+  if (/செஞ்சிருக்காங்க|செஞ்சிருக்காங்களா|senjirukanga|yaar yaar|ellame sollu|full detail|detailed/.test(q)) {
+    const [moiAll, goldAll] = await Promise.all([
+      all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 100", user.id),
+      all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 100", user.id)
+    ]);
+    if (!moiAll.length && !goldAll.length) {
+      return { intent: "detail_empty", answer_ta: "இன்னும் எந்த மொய்யும் நகையும் add பண்ணலை. Voice-ல சொல்லுங்க, நான் add பண்றேன்.", matches: [] };
     }
-    if (amountInQuestion > 0) {
-      const hit = rows.find((row: any) => Number(row.amount) === amountInQuestion);
-      const answer = hit
-        ? `ஆமா, ${describeEntry(hit)}`
-        : `${rows[0].person} கிட்ட ₹${tamilAmount(amountInQuestion)} மொய் இல்லை. ${describeEntry(rows[0])}`;
-      return { intent: "person_amount_check", answer_ta: answer, matches: rows };
-    }
-    const answer = rows.length === 1 ? describeEntry(rows[0]) : `${rows[0].person} பத்தி ${toTamilDigits(String(rows.length))} பதிவு இருக்கு. ${rows.map(describeEntry).join(" ")}`;
-    return { intent: "person", answer_ta: answer, matches: rows };
+    const parts: string[] = [];
+    if (moiAll.length) parts.push(`மொய் ${toTamilDigits(String(moiAll.length))} பதிவு: ${moiAll.slice(0, 8).map(describeEntry).join(" ")}`);
+    if (goldAll.length) parts.push(`நகை ${toTamilDigits(String(goldAll.length))} பதிவு: ${goldAll.slice(0, 8).map(describeGold).join(" ")}`);
+    return { intent: "detail", answer_ta: parts.join(" "), matches: [...moiAll, ...goldAll] };
   }
 
-  // 2) "Yaaruku evlo thirumba seiyanum?" — the core question (Tamil script + Tanglish).
+  // 2) Person-specific question across BOTH moi and gold.
+  if (matchedPerson) {
+    const [moiRows, goldRows] = await Promise.all([
+      all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? AND lower(person) LIKE ? ORDER BY created_at DESC LIMIT 20", user.id, `%${matchedPerson}%`),
+      all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? AND lower(person) LIKE ? ORDER BY created_at DESC LIMIT 20", user.id, `%${matchedPerson}%`)
+    ]);
+    if (!moiRows.length && !goldRows.length) {
+      return { intent: "person_not_found", answer_ta: `“${matchedPerson}” அப்படின்னு எந்த மொய்யும் நகையும் என்கிட்ட இல்லை. பேரை மறுபடி சொல்லுங்க.`, matches: [] };
+    }
+    if (gramsInQuestion > 0 && goldRows.length) {
+      const hit = goldRows.find((row: any) => Number(row.grams) === gramsInQuestion);
+      const answer = hit ? `ஆமா, ${describeGold(hit)}` : `${goldRows[0].person} கிட்ட ${tamilGrams(gramsInQuestion)} கிராம் நகை இல்லை. ${describeGold(goldRows[0])}`;
+      return { intent: "person_gold_check", answer_ta: answer, matches: goldRows };
+    }
+    if (amountInQuestion > 0 && moiRows.length) {
+      const hit = moiRows.find((row: any) => Number(row.amount) === amountInQuestion);
+      const answer = hit
+        ? `ஆமா, ${describeEntry(hit)}`
+        : `${moiRows[0].person} கிட்ட ₹${tamilAmount(amountInQuestion)} மொய் இல்லை. ${describeEntry(moiRows[0])}`;
+      return { intent: "person_amount_check", answer_ta: answer, matches: moiRows };
+    }
+    const parts: string[] = [];
+    if (moiRows.length) parts.push(moiRows.map(describeEntry).join(" "));
+    if (goldRows.length) parts.push(goldRows.map(describeGold).join(" "));
+    return { intent: "person", answer_ta: parts.join(" "), matches: [...moiRows, ...goldRows] };
+  }
+
+  // 3) Gold owed / receivable / summary.
+  if (wantsGold && /திரும்ப செய்யணும்|செய்யணும்|தர வேணும்|திரும்ப தர|thirumba seiyanum|seiyanum|seiyyanum|thara vendum|thirumba thara|thirumba seiyya/.test(q)) {
+    const rows = await pendingGold("received");
+    return {
+      intent: "gold_owed",
+      answer_ta: goldListAnswer("நீங்க நகை திரும்ப செய்யணும்:", rows, "நல்ல செய்தி! யாருக்கும் நகை திரும்ப செய்யணும்னு எதுவும் இல்லை."),
+      matches: rows
+    };
+  }
+  if (wantsGold && /திரும்ப வரணும்|வரணும்|திரும்ப வரும்|thirumba varanum|thirumba varum|varanum|thirumba varathu/.test(q)) {
+    const rows = await pendingGold("given");
+    return {
+      intent: "gold_receivable",
+      answer_ta: goldListAnswer("உங்களுக்கு நகை திரும்ப வரணும்:", rows, "உங்களுக்கு நகை திரும்ப வரணும்னு எதுவும் இல்லை."),
+      matches: rows
+    };
+  }
+  if (wantsGold && /மொத்தம்|motham|total|summary|ellame|full/.test(q)) {
+    const [owed, receivable] = await Promise.all([pendingGold("received"), pendingGold("given")]);
+    const owedTotal = owed.reduce((s: number, r: any) => s + Math.max(0, Number(r.grams) - Number(r.returned_grams)), 0);
+    const recvTotal = receivable.reduce((s: number, r: any) => s + Math.max(0, Number(r.grams) - Number(r.returned_grams)), 0);
+    return {
+      intent: "gold_summary",
+      answer_ta: `நகை மொத்தம் நீங்க ${toTamilDigits(String(owed.length))} பேருக்கு ${tamilGrams(owedTotal)} கிராம் திரும்ப செய்யணும். உங்களுக்கு ${toTamilDigits(String(receivable.length))} பேரு ${tamilGrams(recvTotal)} கிராம் திரும்ப செய்யணும்.`,
+      matches: [...owed, ...receivable]
+    };
+  }
+
+  // 4) Moi owed — "Yaaruku evlo thirumba seiyanum?" (Tamil script + Tanglish).
   if (/திரும்ப செய்யணும்|செய்யணும்|தர வேணும்|திரும்ப தர|thirumba seiyanum|seiyanum|seiyyanum|thara vendum|thirumba thara|thirumba seiyya/.test(q)) {
     const rows = await pending("received");
     return {
@@ -315,7 +540,7 @@ const answerQuestion = async (env: any, user: any, question: string) => {
     };
   }
 
-  // 3) "Enakku thirumba evlo varanum?" (Tamil script + Tanglish)
+  // 5) Moi receivable — "Enakku thirumba evlo varanum?"
   if (/திரும்ப வரணும்|வரணும்|திரும்ப வரும்|thirumba varanum|thirumba varum|varanum|thirumba varathu/.test(q)) {
     const rows = await pending("given");
     return {
@@ -325,7 +550,7 @@ const answerQuestion = async (env: any, user: any, question: string) => {
     };
   }
 
-  // 4) Totals / summary (Tamil script + Tanglish)
+  // 6) Moi totals / summary
   if (/மொத்தம்|motham|total|summary|ellame|full/.test(q)) {
     const [owed, receivable] = await Promise.all([pending("received"), pending("given")]);
     const owedTotal = owed.reduce((s: number, r: any) => s + Math.max(0, Number(r.amount) - Number(r.returned_amount)), 0);
@@ -337,19 +562,26 @@ const answerQuestion = async (env: any, user: any, question: string) => {
     };
   }
 
-  // 5) Generic keyword search
-  const tokens = q.split(" ").filter((t) => t.length >= 3 && !["moi", "evlo", "yaar", "evar", "sollu", "paarunga", "paaru", "thedu", "find", "மொய்", "எவ்வளவு", "யாரு", "எவர்", "சொல்லு", "பாருங்க", "பாரு", "தேடு", "கிட்ட", "kitta"].includes(t));
+  // 7) Generic keyword search across both tables
+  const tokens = q.split(" ").filter((t) => t.length >= 3 && !["moi", "evlo", "yaar", "evar", "sollu", "paarunga", "paaru", "thedu", "find", "மொய்", "எவ்வளவு", "யாரு", "எவர்", "சொல்லு", "பாருங்க", "பாரு", "தேடு", "கிட்ட", "kitta", "நகை", "தங்கம்", "nagai", "gold"].includes(t));
   if (tokens.length) {
     const clauses = tokens.slice(0, 3).map(() => "lower(person) LIKE ?").join(" OR ");
-    const rows = await all(env.DB, `SELECT * FROM moi_entries WHERE user_id=? AND (${clauses}) ORDER BY created_at DESC LIMIT 20`, user.id, ...tokens.slice(0, 3).map((t) => `%${t}%`));
-    if (rows.length) {
-      return { intent: "search", answer_ta: rows.map(describeEntry).join(" "), matches: rows };
+    const params = tokens.slice(0, 3).map((t) => `%${t}%`);
+    const [moiRows, goldRows] = await Promise.all([
+      all(env.DB, `SELECT * FROM moi_entries WHERE user_id=? AND (${clauses}) ORDER BY created_at DESC LIMIT 20`, user.id, ...params),
+      all(env.DB, `SELECT * FROM gold_entries WHERE user_id=? AND (${clauses}) ORDER BY created_at DESC LIMIT 20`, user.id, ...params)
+    ]);
+    if (moiRows.length || goldRows.length) {
+      const parts: string[] = [];
+      if (moiRows.length) parts.push(moiRows.map(describeEntry).join(" "));
+      if (goldRows.length) parts.push(goldRows.map(describeGold).join(" "));
+      return { intent: "search", answer_ta: parts.join(" "), matches: [...moiRows, ...goldRows] };
     }
   }
 
   return {
     intent: "unknown",
-    answer_ta: "புரியலை. “ராமு கிட்ட எவ்வளவு மொய் வச்சிருக்கேன்?” அல்லது “யாருக்கு திரும்ப செய்யணும்?”னு கேளுங்க.",
+    answer_ta: "புரியலை. கேள்வி கேளுங்க: “ராமு கிட்ட எவ்வளவு மொய்?” · “யாருக்கு நகை திரும்ப செய்யணும்?” — இல்லை add பண்ண சொல்லுங்க: “Sandy ku inaiku naan 8 gram senjirukan”.",
     matches: []
   };
 };
@@ -418,17 +650,22 @@ export const moiRoute = async (request: Request, env: any, parts: string[], meth
     return secure(fail("Not found", 404));
   }
 
-  // ---- voice/text question ---------------------------------------------------
+  // ---- voice/text question + voice update commands ---------------------------
   if (sub === "ask" && method === "POST") {
     const data = await bodyOf(request);
     const question = String(data.question ?? "").trim().slice(0, 500);
     if (!question) return secure(fail("Question is required", 422));
     const result = await answerQuestion(env, user, question);
-    await auditMoi(request, env, user, "moi.ask", question.slice(0, 120));
+    await auditMoi(request, env, user, result.created ? "moi.voice.update" : "moi.ask", question.slice(0, 120));
+    const matches = await Promise.all(result.matches.map(async (row: any) =>
+      row.grams !== undefined && row.amount === undefined ? goldView(env, row) : moiView(env, row)
+    ));
     return secure(json({
       answer_ta: result.answer_ta,
       intent: result.intent,
-      matches: await Promise.all(result.matches.map((row: any) => moiView(env, row)))
+      matches,
+      created: result.created ?? null,
+      created_kind: result.created_kind ?? null
     }));
   }
 
@@ -465,8 +702,14 @@ export const moiRoute = async (request: Request, env: any, parts: string[], meth
       const items = Array.isArray(data.entries) ? data.entries.slice(0, 200) : [];
       let created = 0;
       for (const item of items) {
-        if (!cleanPerson(item?.person) || cleanAmount(item?.amount) <= 0) continue;
-        await insertEntry(env, user, item, "scan");
+        if (!cleanPerson(item?.person)) continue;
+        if (item?.kind === "gold") {
+          if (cleanGrams(item?.grams ?? item?.amount) <= 0) continue;
+          await insertGoldEntry(env, user, { ...item, grams: item?.grams ?? item?.amount }, "scan");
+        } else {
+          if (cleanAmount(item?.amount) <= 0) continue;
+          await insertEntry(env, user, item, "scan");
+        }
         created += 1;
       }
       await auditMoi(request, env, user, "moi.entries.bulk", `${created} entries`);
@@ -517,6 +760,92 @@ export const moiRoute = async (request: Request, env: any, parts: string[], meth
       return secure(empty());
     }
     return secure(fail("Not found", 404));
+  }
+
+  // ---- gold (nagai) entries ----------------------------------------------------
+  if (sub === "gold") {
+    if (parts[3] === "summary" && method === "GET") {
+      const rows = await all(env.DB, "SELECT direction,status,grams,returned_grams FROM gold_entries WHERE user_id=?", user.id);
+      const bucket = (direction: string) => {
+        const list = rows.filter((r: any) => r.direction === direction && r.status === "pending");
+        return {
+          count: list.length,
+          total: Math.round(list.reduce((s: number, r: any) => s + Math.max(0, Number(r.grams) - Number(r.returned_grams)), 0) * 100) / 100
+        };
+      };
+      const settled = rows.filter((r: any) => r.status === "settled");
+      return secure(json({
+        owed: bucket("received"),
+        receivable: bucket("given"),
+        settled_count: settled.length,
+        settled_total: Math.round(settled.reduce((s: number, r: any) => s + Number(r.grams), 0) * 100) / 100,
+        entries_count: rows.length
+      }));
+    }
+
+    if (parts[3] === "entries") {
+      if (method === "GET") {
+        const direction = url.searchParams.get("direction");
+        const status = url.searchParams.get("status");
+        const eventId = Number(url.searchParams.get("event_id"));
+        const q = normalize(url.searchParams.get("q") ?? "");
+        const clauses = ["user_id=?"];
+        const params: any[] = [user.id];
+        if (direction === "received" || direction === "given") { clauses.push("direction=?"); params.push(direction); }
+        if (status === "pending" || status === "settled") { clauses.push("status=?"); params.push(status); }
+        if (Number.isFinite(eventId) && eventId > 0) { clauses.push("event_id=?"); params.push(eventId); }
+        if (q) { clauses.push("(lower(person) LIKE ? OR lower(phone) LIKE ?)"); params.push(`%${q}%`, `%${q}%`); }
+        const rows = await all(env.DB, `SELECT * FROM gold_entries WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC LIMIT 500`, ...params);
+        return secure(json(await Promise.all(rows.map((row: any) => goldView(env, row)))));
+      }
+
+      if (method === "POST") {
+        const data = await bodyOf(request);
+        if (!cleanPerson(data.person)) return secure(fail("Person name is required"));
+        if (cleanGrams(data.grams) <= 0) return secure(fail("Grams must be greater than zero"));
+        const row = await insertGoldEntry(env, user, data, data.source === "voice" ? "voice" : "manual");
+        await auditMoi(request, env, user, "gold.entry.create", String(row?.person ?? ""));
+        return secure(json(await goldView(env, row), 201));
+      }
+
+      const id = Number(parts[4]);
+      if (!Number.isFinite(id) || id <= 0) return secure(fail("Not found", 404));
+      const existing = await first(env.DB, "SELECT * FROM gold_entries WHERE id=? AND user_id=?", id, user.id);
+      if (!existing) return secure(fail("Entry not found", 404));
+
+      if (method === "PUT") {
+        const data = await bodyOf(request);
+        const grams = data.grams !== undefined ? cleanGrams(data.grams) : Number(existing.grams);
+        const returned = data.returned_grams !== undefined ? Math.min(cleanGrams(data.returned_grams), grams) : Number(existing.returned_grams);
+        const status = returned >= grams && grams > 0 ? "settled" : cleanStatus(data.status ?? existing.status);
+        await run(
+          env.DB,
+          `UPDATE gold_entries SET person=?, phone=?, direction=?, grams=?, purity=?, item_type=?, returned_grams=?, status=?, entry_date=?, notes_enc=?, updated_at=? WHERE id=? AND user_id=?`,
+          cleanPerson(data.person ?? existing.person) || existing.person,
+          data.phone !== undefined ? cleanPhone(data.phone) : existing.phone,
+          data.direction !== undefined ? cleanDirection(data.direction) : existing.direction,
+          grams,
+          data.purity !== undefined ? cleanPurity(data.purity) : existing.purity,
+          data.item_type !== undefined ? cleanItemType(data.item_type) : existing.item_type,
+          returned,
+          status,
+          data.entry_date !== undefined ? cleanDate(data.entry_date) : existing.entry_date,
+          data.notes !== undefined ? await encryptSecret(String(data.notes).slice(0, 500) || null, env.ENCRYPTION_KEY || env.SECRET_KEY) : existing.notes_enc,
+          stamp(),
+          id,
+          user.id
+        );
+        await auditMoi(request, env, user, "gold.entry.update", String(existing.person));
+        return secure(json(await goldView(env, await first(env.DB, "SELECT * FROM gold_entries WHERE id=?", id))));
+      }
+
+      if (method === "DELETE") {
+        await run(env.DB, "DELETE FROM gold_entries WHERE id=? AND user_id=?", id, user.id);
+        await auditMoi(request, env, user, "gold.entry.delete", String(existing.person));
+        return secure(empty());
+      }
+      return secure(fail("Not found", 404));
+    }
   }
 
   return secure(fail("Not found", 404));
