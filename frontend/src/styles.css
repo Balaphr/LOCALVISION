@@ -860,3 +860,118 @@ html[data-density="compact"] .panel,html[data-density="compact"] .settings-panel
   .swiftdesk-banner { flex-direction: column; align-items: flex-start; }
   .swiftdesk-banner-cta { width: 100%; text-align: center; }
 }
+
+/* ================= Moi Book (balasoftware.in/moibook) ================= */
+.moi-page {
+  font-family: "Noto Sans Tamil", "Nirmala UI", "Latha", system-ui, -apple-system, "Segoe UI", sans-serif;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 16px 64px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--text, #e8f1f2);
+}
+.moi-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.moi-header h1 { font-size: 34px; margin: 6px 0 4px; }
+.moi-header h1 small { font-size: 16px; color: var(--muted, #9fb3b8); font-weight: 600; }
+.moi-header p { margin: 0; color: var(--muted, #9fb3b8); max-width: 62ch; }
+.moi-eyebrow { font-size: 12px; letter-spacing: 1.2px; color: #f5c518; font-weight: 800; }
+.moi-secure-badge { padding: 10px 14px; border: 1px solid #2dd4bf55; border-radius: 999px; background: #0d2b26; color: #5eead4; font-size: 14px; font-weight: 700; white-space: nowrap; }
+
+.moi-card { border: 1px solid var(--line, #1e3a40); border-radius: 14px; background: linear-gradient(160deg, #0c1a1e, #081014); padding: 18px; margin-bottom: 18px; }
+.moi-card h2 { margin: 0 0 6px; font-size: 22px; }
+.moi-card h2 small { font-size: 14px; color: var(--muted, #9fb3b8); font-weight: 600; }
+.moi-card h3 { font-size: 18px; margin: 18px 0 10px; }
+.moi-hint { color: var(--muted, #9fb3b8); font-size: 15px; margin: 0 0 14px; }
+
+.moi-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.moi-card-owed { border: 2px solid #f59e0b; background: linear-gradient(160deg, #2a1c05, #141007); }
+.moi-card-receivable { border: 2px solid #10b981; background: linear-gradient(160deg, #06231a, #071410); }
+.moi-card-settled { border: 1px solid var(--line, #1e3a40); }
+.moi-card-label { display: block; font-size: 15px; font-weight: 800; margin-bottom: 6px; }
+.moi-card-owed .moi-card-label { color: #fbbf24; }
+.moi-card-receivable .moi-card-label { color: #34d399; }
+.moi-card-value { display: block; font-size: 40px; line-height: 1.15; font-weight: 900; }
+.moi-card-owed .moi-card-value { color: #fde68a; }
+.moi-card-receivable .moi-card-value { color: #a7f3d0; }
+.moi-card-sub { color: var(--muted, #9fb3b8); font-size: 15px; }
+
+.moi-voice-card { border: 2px solid #f5c51866; }
+.moi-voice-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch; }
+.moi-mic { flex: 1 1 220px; min-height: 64px; font-size: 22px; font-weight: 900; border-radius: 14px; border: 2px solid #f5c518; background: #f5c518; color: #1a1405; cursor: pointer; }
+.moi-mic.listening { background: #ef4444; border-color: #ef4444; color: #fff; animation: moi-pulse 1s infinite; }
+@keyframes moi-pulse { 50% { transform: scale(1.02); } }
+.moi-typed { flex: 2 1 320px; display: flex; gap: 8px; }
+.moi-typed input { flex: 1; min-height: 56px; font-size: 17px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line, #1e3a40); background: #081014; color: var(--text, #e8f1f2); }
+.moi-transcript { margin: 12px 0 0; font-size: 16px; color: #fde68a; }
+.moi-answer { margin-top: 14px; padding: 14px; border-radius: 12px; background: #0d2b26; border: 1px solid #2dd4bf44; }
+.moi-answer p { margin: 0 0 10px; font-size: 19px; font-weight: 700; }
+.moi-matches { margin: 12px 0 0; padding-left: 20px; font-size: 16px; }
+.moi-matches li { margin-bottom: 6px; }
+
+.moi-btn { min-height: 48px; padding: 10px 16px; font-size: 16px; font-weight: 700; border-radius: 10px; border: 1px solid var(--line, #1e3a40); background: #10222a; color: var(--text, #e8f1f2); cursor: pointer; }
+.moi-btn:hover { filter: brightness(1.15); }
+.moi-btn:disabled { opacity: .55; cursor: not-allowed; }
+.moi-btn-primary { background: #f5c518; border-color: #f5c518; color: #1a1405; font-weight: 900; }
+.moi-btn-settle { background: #065f46; border-color: #10b981; color: #d1fae5; }
+.moi-btn-danger { background: #3f1d1d; border-color: #7f1d1d; }
+.moi-scan-btn { width: 100%; min-height: 60px; font-size: 19px; }
+.moi-progress { height: 12px; border-radius: 999px; background: #10222a; margin-top: 12px; overflow: hidden; }
+.moi-progress i { display: block; height: 100%; background: #f5c518; transition: width .3s; }
+.moi-preview { display: block; max-width: 100%; max-height: 320px; margin-top: 14px; border-radius: 10px; border: 1px solid var(--line, #1e3a40); }
+.moi-ocr { margin-top: 12px; }
+.moi-ocr pre { white-space: pre-wrap; background: #081014; padding: 12px; border-radius: 10px; font-size: 14px; max-height: 220px; overflow: auto; }
+.moi-parsed { margin-top: 16px; }
+.moi-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+.moi-table th, .moi-table td { padding: 8px; border-bottom: 1px solid var(--line, #1e3a40); text-align: left; }
+.moi-table input, .moi-table select { width: 100%; min-height: 44px; padding: 8px; border-radius: 8px; border: 1px solid var(--line, #1e3a40); background: #081014; color: var(--text, #e8f1f2); font-size: 16px; }
+
+.moi-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+.moi-form label { display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700; }
+.moi-form input, .moi-form select { min-height: 50px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, #1e3a40); background: #081014; color: var(--text, #e8f1f2); font-size: 17px; }
+.moi-form-wide { grid-column: 1 / -1; }
+.moi-events { list-style: none; padding: 0; margin: 14px 0 0; }
+.moi-events li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line, #1e3a40); }
+
+.moi-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.moi-filters input, .moi-filters select { min-height: 52px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line, #1e3a40); background: #081014; color: var(--text, #e8f1f2); font-size: 17px; }
+.moi-filters input { flex: 2 1 260px; }
+.moi-filters select { flex: 1 1 200px; }
+
+.moi-list-title { margin-top: 22px; }
+.moi-list-title-owed { color: #fbbf24; font-size: 20px; }
+.moi-list-title-receivable { color: #34d399; }
+.moi-list { list-style: none; padding: 0; margin: 0; }
+.moi-row { padding: 14px; border: 1px solid var(--line, #1e3a40); border-radius: 12px; margin-bottom: 10px; background: #0a161a; }
+.moi-row-owed { border: 2px solid #f59e0b; background: linear-gradient(160deg, #241a06, #100b02); }
+.moi-row-owed .moi-row-main strong { font-size: 21px; font-weight: 900; color: #fde68a; }
+.moi-row-owed .moi-amount { font-size: 21px; font-weight: 900; color: #fde68a; }
+.moi-row-main { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.moi-row-main strong { font-size: 19px; }
+.moi-amount { font-size: 19px; font-weight: 800; color: #5eead4; }
+.moi-balance { font-size: 15px; color: #fbbf24; font-weight: 700; }
+.moi-settled-tag { font-size: 14px; color: #34d399; font-weight: 800; }
+.moi-row-settled { opacity: .65; }
+.moi-row-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted, #9fb3b8); font-size: 14px; margin-top: 4px; }
+.moi-row-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.moi-empty { color: var(--muted, #9fb3b8); font-size: 16px; }
+
+.moi-notice { padding: 12px 16px; border-radius: 10px; background: #065f46; color: #d1fae5; font-weight: 700; margin-bottom: 14px; }
+.moi-error { padding: 12px 16px; border-radius: 10px; background: #7f1d1d; color: #fee2e2; font-weight: 700; margin-bottom: 14px; }
+
+/* Gateway card for Moi Book */
+.workspace-card-moi { border-color: #f5c51855; }
+.moi-status { color: #f5c518; }
+.workspace-art-moi { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.moi-art-coin { font-size: 52px; filter: drop-shadow(0 0 14px #f5c51888); }
+.moi-art-mic { font-size: 34px; }
+.moi-art-ring { width: 14px; height: 14px; border-radius: 50%; background: #f5c518; box-shadow: 0 0 0 8px #f5c51822; }
+.moi-title { color: #f5c518; }
+@media (max-width: 640px) {
+  .moi-page { font-size: 16px; }
+  .moi-header h1 { font-size: 28px; }
+  .moi-card-value { font-size: 32px; }
+  .moi-voice-controls { flex-direction: column; }
+}
+
+.moi-created { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #f5c518; color: #1a1405; font-size: 16px; font-weight: 800; }

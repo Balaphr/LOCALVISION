@@ -89,7 +89,7 @@ export function LandingPage({ onAuthenticated }: Props) {
           <div className="gateway-heading">
             <span className="gateway-kicker"><i /> BALA SOFTWARE · DIGITAL WORKSPACES</span>
             <h1 id="workspace-gateway-title">Choose your <span>workspace.</span></h1>
-            <p>Three distinct experiences. One simple place to begin.</p>
+            <p>Four distinct experiences. One simple place to begin.</p>
           </div>
 
           <div className="workspace-card-grid">
@@ -160,9 +160,29 @@ export function LandingPage({ onAuthenticated }: Props) {
                 <span className="workspace-card-footnote">DESK ID · WEBRTC · UNATTENDED</span>
               </span>
             </a>
+
+            <a className="workspace-card workspace-card-moi" href="/moibook/" aria-label="Open Moi Book — Tamil moi ledger with voice assistant">
+              <span className="workspace-card-head">
+                <span className="workspace-card-tag">04 <i /> MOI LEDGER · தமிழ்</span>
+                <span className="workspace-card-status moi-status"><i /> VOICE + SCAN</span>
+              </span>
+              <span className="workspace-art workspace-art-moi" aria-hidden="true">
+                <span className="moi-art-coin">🪙</span>
+                <span className="moi-art-ring" />
+                <span className="moi-art-mic">🎤</span>
+              </span>
+              <span className="workspace-card-copy">
+                <span className="workspace-card-title moi-title">Moi<span>Book</span></span>
+                <span className="workspace-card-description">யாருக்கு எவ்வளவு திரும்ப செய்யணும் — voice-ல கேளுங்க, notebook photo scan பண்ணுங்க.</span>
+              </span>
+              <span className="workspace-card-foot">
+                <span className="workspace-card-launch">Open Moi Book <b>→</b></span>
+                <span className="workspace-card-footnote">தமிழ் VOICE · PHOTO SCAN · PRIVATE</span>
+              </span>
+            </a>
           </div>
 
-          <div className="gateway-footer"><span>SELECT A PLATFORM TO CONTINUE</span><span>01 / 03</span></div>
+          <div className="gateway-footer"><span>SELECT A PLATFORM TO CONTINUE</span><span>01 / 04</span></div>
         </div>
       </section>
 

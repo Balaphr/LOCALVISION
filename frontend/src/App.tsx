@@ -22,6 +22,7 @@ import { AccountSettings } from "./pages/AccountSettings";
 import { SharingPage } from "./pages/SharingPage";
 import { StoragePage } from "./pages/StoragePage";
 import { UsersPage } from "./pages/UsersPage";
+import { MoiBookPage } from "./pages/MoiBookPage";
 import type { User } from "./types/auth";
 import { useRealtime } from "./hooks/useRealtime";
 import type { RealtimeMessage } from "./hooks/useRealtime";
@@ -35,6 +36,8 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [showLanding, setShowLanding] = useState(true);
   const [page, setPage] = useState<string>(() => {
+    // balasoftware.in/moibook lands straight on the Moi Book workspace.
+    if (window.location.pathname.replace(/\/+$/, "").endsWith("/moibook")) return "moi";
     const persisted = localStorage.getItem("page");
     return persisted && persisted !== "driveself" ? String(persisted) : "dashboard";
   });
@@ -122,7 +125,8 @@ export default function App() {
   if (authLoading) return <div className="loading-screen">Checking secure session…</div>;
   if (showLanding || !user) return <LandingPage onAuthenticated={nextUser => { setUser(nextUser); setPage("dashboard"); setShowLanding(false); }} />;
 
-  const content = page === "dashboard" ? <Dashboard cameras={cameras} user={user} />
+  const content = page === "moi" ? <MoiBookPage />
+    : page === "dashboard" ? <Dashboard cameras={cameras} user={user} />
     : page === "remote" ? <RemoteDeskPage cameras={cameras} onNavigate={setPage} />
     : page === "live" ? <LivePage cameras={cameras} detections={detections} />
     : page === "cameras" ? <CamerasPage cameras={cameras} canWrite={canWrite} onAdd={() => { if (!canWrite) return denyWrite(); setEditing(null); setFormOpen(true); }} onEdit={camera => { if (!canWrite) return denyWrite(); setEditing(camera); setFormOpen(true); }} onDelete={remove} />

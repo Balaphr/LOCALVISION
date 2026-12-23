@@ -1,5 +1,6 @@
 import { all, first, run, parseJson } from "./db";
 import { hashPassword, verifyPassword, randomToken, encryptSecret, decryptSecret } from "./crypto";
+import { moiRoute } from "./moi";
 
 declare const WebSocketPair: any;
 
@@ -490,12 +491,26 @@ const currentUser = async (request: Request, env: Env) => {
   return user;
 };
 
+// Brute-force guard: 5 failed logins for the same IP+username locks that
+// pair for 5 minutes. In-memory per isolate — a first line of defence on top
+// of PBKDF2 password hashing and HttpOnly sessions.
+const loginAttempts = new Map<string, { count: number; until: number }>();
+
 const login = async (request: Request, env: Env): Promise<Response> => {
   const data = await bodyOf(request);
   const username = String(data.username ?? "").trim();
   const password = String(data.password ?? "");
+  const attemptKey = `${requestIp(request)}|${username.toLowerCase()}`;
+  const attempts = loginAttempts.get(attemptKey);
+  if (attempts && attempts.until > Date.now()) return fail("Too many failed attempts. Try again in a few minutes.", 429);
   const user = await first(env.DB, "SELECT * FROM users WHERE username=?", username);
-  if (!user || !(await verifyPassword(password, user.password_hash))) return fail("Invalid username or password", 401);
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    const next = { count: (attempts?.count ?? 0) + 1, until: Date.now() + 5 * 60000 };
+    if (next.count >= 5) loginAttempts.set(attemptKey, next);
+    else loginAttempts.set(attemptKey, { count: next.count, until: 0 });
+    return fail("Invalid username or password", 401);
+  }
+  loginAttempts.delete(attemptKey);
   if (!user.is_active) return fail("Account is disabled", 403);
   const token = randomToken();
   const hours = sessionHours(env);
@@ -2978,6 +2993,7 @@ const route = async (request: Request, env: Env): Promise<Response> => {
   if (parts[1] === "admin" && parts[2] === "monitoring") return monitoringRoute(request, env, parts, method, url, user);
   if (parts[1] === "cameras") return camerasRoute(request, env, parts, method, user);
   if (parts[1] === "users") return usersRoute(request, env, parts, method, user);
+  if (parts[1] === "moi") return moiRoute(request, env, parts, method, url, user);
   if (parts[1] === "storage") {
     if (user.role !== "admin") return fail("Storage access restricted to administrators", 403);
     if (parts[2] === "servers") return storageServersRoute(request, env, parts, method, user);
