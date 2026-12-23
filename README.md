@@ -12,6 +12,7 @@ LocalVision runs entirely on Cloudflare: the React frontend is served as Worker 
 - **Remote Desk (AnyDesk / HopToDesk style)** — 9-digit Desk ID, WSS relay signaling, multi-tab sessions, chat, chunked file transfer, quality/display controls, recording, and a real remote-desktop viewport (Fit / 1:1 / Fill + zoom, monitor switching) instead of a call-style video share.
 - **Unattended access + Download Center** — the **SwiftDesk Native Agent** installs as a boot-persistent service on Windows, macOS and Ubuntu/Linux (systemd, LaunchAgent, Scheduled Task), streams the real desktop with mss and injects real mouse/keyboard through PyAutoGUI, protected by a scrypt-hashed PIN. The **Download Apps** section generates per-OS installers and one-line commands, and the app is installable on Android/iOS as a PWA. Browser-to-browser sessions still work as a temporary fallback.
 - **SwiftDisk (DriveSelf)** — separate photo & video cloud drive at `balasoftware.in/driveself/`, launched from the public gateway.
+- **Moi Book** — Tamil Nadu moi/gift ledger at `balasoftware.in/moibook/`. "Yaaruku evlo thirumba seiyanum" answered in Tamil: a voice assistant (Tamil speech in/out), notebook photo scan with review-before-save, a bold-highlighted "thirumba seiyanum" list, and a separate "enakku thirumba varanum" list. Data is strictly per-account — one login can never see another's entries.
 
 Live camera video, RTSP/ONVIF probing, ffmpeg recording, local media files and AI inference need hardware on your network, so those endpoints return a clear "unavailable in the Cloudflare-only deployment" response. They cannot run on Cloudflare Workers.
 
@@ -96,3 +97,21 @@ Cookies are `HttpOnly`, `Secure` and `SameSite=Lax` on HTTPS deployments.
 ## Access control
 
 All `/api` routes except health, login and guest require the `localvision_session` cookie. User management requires the `admin` role. Sessions are stored in D1 with expiry enforced per request.
+
+## Moi Book (`/moibook/`)
+
+Tamil Nadu special moi ledger, built into the same Worker/D1 stack — no extra service.
+
+- **Voice assistant (Tamil)** — mic button uses browser Tamil speech recognition (`ta-IN`); the answer is searched from the user's own entries, returned in Tamil (with Tamil numerals), and spoken back. Typed questions work too, in Tamil script or Tanglish ("Ramu kitta evlo moi vachirukken?", "yaaruku thirumba seiyyanum?").
+- **Notebook photo scan** — the photo is read in the browser with Tesseract.js (`tam+eng`), the text is parsed server-side into entries, and the user reviews/edits every row before anything is saved.
+- **Two lists** — "Naan thirumba seiyanum" (moi received, still owed) is bold-highlighted; "Enakku thirumba varanum" (moi given) is a separate list. Settle with one tap.
+- **Security** — login required (guest mode is refused), every query is scoped by `user_id` so accounts cannot see each other's data, notes are AES-GCM encrypted at rest, responses are `no-store`, every mutation and question is audit-logged, and login is rate-limited (5 failures → 5-minute lockout).
+
+Database: `cloudflare/migrations/0006_moi_book.sql` (also in `cloudflare/schema.sql`). Existing deployments run:
+
+```bash
+npx wrangler d1 execute localvision --remote --file=cloudflare/migrations/0006_moi_book.sql
+npm run deploy
+```
+
+Then open `https://balasoftware.in/moibook/` and sign in.
