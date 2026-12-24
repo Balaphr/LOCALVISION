@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { AlertItem } from "../types/operations";
 import { operationsApi } from "../services/api";
+import { usePolling } from "../hooks/usePolling";
 
 export function AlertsPage({ canWrite }: { canWrite: boolean }) {
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -16,11 +17,7 @@ export function AlertsPage({ canWrite }: { canWrite: boolean }) {
     }
   };
 
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 10000);
-    return () => window.clearInterval(timer);
-  }, [status, severity]);
+  usePolling(() => void load(), 10000, [status, severity]);
 
   const update = async (id: number, next: "acknowledged" | "resolved") => {
     try {

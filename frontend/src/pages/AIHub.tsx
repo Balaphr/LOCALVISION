@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Camera } from "../types/camera";
 import type { AiModel, AiSettings, AiStatus, AlertItem, Metrics } from "../types/operations";
 import { monitoringApi, operationsApi } from "../services/api";
+import { usePolling } from "../hooks/usePolling";
 import { AICenter } from "./AICenter";
 import { ZoneEditor } from "./ZoneEditor";
 
@@ -115,11 +116,7 @@ export function AIHub({ cameras, canWrite }: { cameras: Camera[]; canWrite: bool
     setAlerts(alertsValue);
   };
 
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 10000);
-    return () => window.clearInterval(timer);
-  }, []);
+  usePolling(() => void refresh(), 10000, []);
 
   const saveSettings = async (changes: Partial<AiSettings>) => {
     try {

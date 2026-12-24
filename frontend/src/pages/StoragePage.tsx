@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { storageApi } from "../services/api";
 import type { StorageIntegration, StorageOverview, StorageRecording } from "../types/storage";
+import { usePolling } from "../hooks/usePolling";
 
 interface ConnectionForm { name: string; endpoint: string; apiKey: string; }
 
@@ -44,11 +45,7 @@ export function StoragePage() {
     }
   };
 
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(true), 15000);
-    return () => window.clearInterval(timer);
-  }, []);
+  usePolling(() => void load(true), 15000, []);
 
   const update = (key: keyof ConnectionForm, value: string) => setForm(current => ({ ...current, [key]: value }));
 
