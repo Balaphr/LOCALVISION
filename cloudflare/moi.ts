@@ -88,6 +88,7 @@ export const tamilAmount = (value: number): string => toTamilDigits(indianFormat
 const normalize = (value: string): string =>
   fromTamilDigits(value)
     .toLowerCase()
+    .replace(/(\d),(?=\d)/g, "$1")
     .replace(/[₹,]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -302,25 +303,71 @@ export const parseScanText = (rawText: string): { person: string; amount: number
 // Tamil voice/text question engine — answers from the user's own data only
 // ---------------------------------------------------------------------------
 
-const describeEntry = (entry: any): string => {
-  const who = entry.person;
-  const amount = tamilAmount(Number(entry.amount ?? 0));
-  if (entry.direction === "received") {
-    if (entry.status === "settled") return `${who} உங்களுக்கு ₹${amount} மொய் வச்சிருந்தாரு. நீங்க திரும்ப செஞ்சாச்சு.`;
-    const balance = tamilAmount(Math.max(0, Number(entry.amount ?? 0) - Number(entry.returned_amount ?? 0)));
-    return `${who} உங்களுக்கு ₹${amount} மொய் வச்சிருக்காரு. இன்னும் ₹${balance} திரும்ப செய்யணும்.`;
-  }
-  if (entry.status === "settled") return `நீங்க ${who}-க்கு ₹${amount} மொய் கொடுத்திருந்தீங்க. அவரு திரும்ப செஞ்சாச்சு.`;
-  const balance = tamilAmount(Math.max(0, Number(entry.amount ?? 0) - Number(entry.returned_amount ?? 0)));
-  return `நீங்க ${who}-க்கு ₹${amount} மொய் கொடுத்திருக்கீங்க. அவரு இன்னும் ₹${balance} திரும்ப செய்யணும்.`;
+// Voice input is normalized more aggressively than ledger search input. In
+// particular, punctuation and Tanglish word boundaries must not become part of
+// a person's name or prevent a case-insensitive match.
+const voiceNormalize = (value: any): string => normalize(String(value ?? ""))
+  .replace(/(\d)\.(?=\d)/g, "$1§")
+  .replace(/[^a-z0-9\u0B80-\u0BFF§]+/g, " ")
+  .replace(/§/g, ".")
+  .replace(/\s+/g, " ")
+  .trim();
+
+// Common Tamil/Latin spellings are aliases, not separate ledger people. The
+// exact normalized spelling is always used as a fallback for other names.
+const PERSON_ALIASES: Record<string, string> = {
+  "ராமு": "ramu",
+  "கன்னன்": "kannan",
+  "பிரியா": "priya",
+  "முருகன்": "murugan",
+  "சாண்டி": "sandy",
+  "சண்டி": "sandy",
+  "சந்தோஷ்": "santhosh",
+  "சுரேஷ்": "suresh",
+  "ரமேஷ்": "ramesh",
+  "குமார்": "kumar",
+  "செந்தில்": "senthil",
+  "ராஜா": "raja",
+  "ராணி": "rani",
+  "அன்பு": "anbu"
 };
+const personKey = (value: any): string => {
+  const key = voiceNormalize(value);
+  return PERSON_ALIASES[key] ?? key;
+};
+const groupRowsByPerson = (rows: any[]): any[][] => {
+  const groups = new Map<string, any[]>();
+  for (const row of rows) {
+    const key = personKey(row.person);
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()];
+};
+const sumRowBalance = (row: any, kind: "moi" | "gold"): number => {
+  if (row.status === "settled") return 0;
+  const total = Number(kind === "gold" ? row.grams : row.amount) || 0;
+  const returned = Number(kind === "gold" ? row.returned_grams : row.returned_amount) || 0;
+  return Math.max(0, total - returned);
+};
+const sumRowsBalance = (rows: any[], kind: "moi" | "gold"): number =>
+  rows.reduce((sum, row) => sum + sumRowBalance(row, kind), 0);
+const pendingRows = (rows: any[], kind: "moi" | "gold"): any[] =>
+  rows.filter((row) => row.status !== "settled" && sumRowBalance(row, kind) > 0);
 
 const listAnswer = (title: string, rows: any[], emptyText: string): string => {
-  if (!rows.length) return emptyText;
-  const total = rows.reduce((sum, row) => sum + Math.max(0, Number(row.amount ?? 0) - Number(row.returned_amount ?? 0)), 0);
-  const names = rows.slice(0, 5).map((row) => `${row.person} ₹${tamilAmount(Math.max(0, Number(row.amount ?? 0) - Number(row.returned_amount ?? 0)))}`).join(", ");
-  const more = rows.length > 5 ? `, மற்றும் ${toTamilDigits(String(rows.length - 5))} பேர்` : "";
-  return `${title} மொத்தம் ${toTamilDigits(String(rows.length))} பேருக்கு ₹${tamilAmount(total)}. ${names}${more}.`;
+  const pending = pendingRows(rows, "moi");
+  if (!pending.length) return emptyText;
+  const groups = groupRowsByPerson(pending);
+  const total = sumRowsBalance(pending, "moi");
+  const names = groups.slice(0, 5).map((group) => {
+    const balance = sumRowsBalance(group, "moi");
+    return `${group[0].person} ₹${tamilAmount(balance)}`;
+  }).join(", ");
+  const more = groups.length > 5 ? `, மற்றும் ${toTamilDigits(String(groups.length - 5))} பேர்` : "";
+  return `${title} மொத்தம் ${toTamilDigits(String(groups.length))} பேருக்கு ₹${tamilAmount(total)}. ${names}${more}.`;
 };
 
 // ---------------------------------------------------------------------------
@@ -329,26 +376,39 @@ const listAnswer = (title: string, rows: any[], emptyText: string): string => {
 
 const tamilGrams = (value: number): string => toTamilDigits(String(Math.round(Number(value ?? 0) * 100) / 100));
 
-const describeGold = (entry: any): string => {
-  const who = entry.person;
-  const grams = tamilGrams(Number(entry.grams ?? 0));
-  const item = entry.item_type ? ` (${entry.item_type})` : "";
-  if (entry.direction === "received") {
-    if (entry.status === "settled") return `${who} உங்களுக்கு ${grams} கிராம் நகை${item} வச்சிருந்தாரு. நீங்க திரும்ப செஞ்சாச்சு.`;
-    const balance = tamilGrams(Math.max(0, Number(entry.grams ?? 0) - Number(entry.returned_grams ?? 0)));
-    return `${who} உங்களுக்கு ${grams} கிராம் நகை${item} வச்சிருக்காரு. இன்னும் ${balance} கிராம் திரும்ப செய்யணும்.`;
-  }
-  if (entry.status === "settled") return `நீங்க ${who}-க்கு ${grams} கிராம் நகை${item} கொடுத்திருந்தீங்க. அவரு திரும்ப செஞ்சாச்சு.`;
-  const balance = tamilGrams(Math.max(0, Number(entry.grams ?? 0) - Number(entry.returned_grams ?? 0)));
-  return `நீங்க ${who}-க்கு ${grams} கிராம் நகை${item} கொடுத்திருக்கீங்க. அவரு இன்னும் ${balance} கிராம் திரும்ப செய்யணும்.`;
+const amountLabel = (value: number, kind: "moi" | "gold"): string =>
+  kind === "gold" ? `${tamilGrams(value)} கிராம் நகை` : `₹${tamilAmount(value)} மொய்`;
+
+const summarizeRows = (rows: any[], kind: "moi" | "gold", maxGroups = 8): string => {
+  const groups = groupRowsByPerson(rows);
+  const parts = groups.slice(0, maxGroups).map((group) => {
+    const name = group[0].person;
+    const pending = pendingRows(group, kind);
+    const settled = group.filter((row) => row.status === "settled" || sumRowBalance(row, kind) === 0);
+    const received = sumRowsBalance(pending.filter((row) => row.direction === "received"), kind);
+    const given = sumRowsBalance(pending.filter((row) => row.direction === "given"), kind);
+    const details: string[] = [];
+    if (received > 0) details.push(`உங்களுக்கு ${amountLabel(received, kind)} — திரும்ப செய்யணும்`);
+    if (given > 0) details.push(`நீங்க ${amountLabel(given, kind)} கொடுத்தீர்கள் — திரும்ப வரணும்`);
+    if (!details.length) details.push("தற்போது பாக்கி இல்லை");
+    if (settled.length) details.push(`${toTamilDigits(String(settled.length))} பதிவு(கள்) ஏற்கனவே முடிஞ்சது`);
+    return `${name} — ${details.join("; ")}`;
+  });
+  if (groups.length > maxGroups) parts.push(`மற்றும் ${toTamilDigits(String(groups.length - maxGroups))} பேர்`);
+  return parts.join(" ");
 };
 
 const goldListAnswer = (title: string, rows: any[], emptyText: string): string => {
-  if (!rows.length) return emptyText;
-  const total = rows.reduce((sum, row) => sum + Math.max(0, Number(row.grams ?? 0) - Number(row.returned_grams ?? 0)), 0);
-  const names = rows.slice(0, 5).map((row) => `${row.person} ${tamilGrams(Math.max(0, Number(row.grams ?? 0) - Number(row.returned_grams ?? 0)))} கிராம்`).join(", ");
-  const more = rows.length > 5 ? `, மற்றும் ${toTamilDigits(String(rows.length - 5))} பேர்` : "";
-  return `${title} மொத்தம் ${toTamilDigits(String(rows.length))} பேருக்கு ${tamilGrams(total)} கிராம். ${names}${more}.`;
+  const pending = pendingRows(rows, "gold");
+  if (!pending.length) return emptyText;
+  const groups = groupRowsByPerson(pending);
+  const total = sumRowsBalance(pending, "gold");
+  const names = groups.slice(0, 5).map((group) => {
+    const balance = sumRowsBalance(group, "gold");
+    return `${group[0].person} ${tamilGrams(balance)} கிராம்`;
+  }).join(", ");
+  const more = groups.length > 5 ? `, மற்றும் ${toTamilDigits(String(groups.length - 5))} பேர்` : "";
+  return `${title} மொத்தம் ${toTamilDigits(String(groups.length))} பேருக்கு ${tamilGrams(total)} கிராம். ${names}${more}.`;
 };
 
 // ---------------------------------------------------------------------------
@@ -356,64 +416,248 @@ const goldListAnswer = (title: string, rows: any[], emptyText: string): string =
 // become a saved entry. Questions (evlo / yaar / irukka / ?) are never commands.
 // ---------------------------------------------------------------------------
 
-// Word-boundaried Latin markers: bare "irukka" would match inside "vachirukkan".
-const QUESTION_MARKERS = /\bevlo\b|\byaar\b|\bevar\b|\bsollu\b|\bpaaru\b|\bpaarunga\b|\birukka\b|\birukkena\b|senjirukkena|vachirukkena|\?|எவ்வளவு|யாரு|எவர்|சொல்லு|பாரு|இருக்கா|செஞ்சிருக்கேனா|வச்சிருக்கேனா/;
-
 const parseVoiceCommand = (q: string, persons: string[]): { kind: "moi" | "gold"; person: string; amount: number; direction: string; date: string; purity: string; item_type: string } | null => {
-  if (QUESTION_MARKERS.test(q)) return null;
+  const raw = fromTamilDigits(String(q ?? ""));
+  const text = voiceNormalize(raw);
+  if (!text || /[?？]/.test(raw)) return null;
+  const naan = /\bnaan\b/.test(text) || /(?:^| )நான்(?: |$)/.test(text);
 
-  // Amount: gram-suffixed number => gold, otherwise moi rupees.
-  const gramMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:கிராம்|grams?|g)\b/);
-  const plainMatch = q.match(/(\d+(?:\.\d+)?)/);
+  // Questions are never commands, even when speech recognition omits "?".
+  const questionWords = [
+    "evlo", "yaar", "yaaru", "evar", "sollu", "paaru", "paarunga", "thedu", "find",
+    "irukka", "irukkena", "senjirukkena", "vachirukkena", "eppadi", "eppo", "eppa",
+    "who", "what", "when", "where", "why", "how",
+    "எவ்வளவு", "யார்", "யாரு", "எவர்", "சொல்லு", "பாரு", "தேடு", "எப்படி", "எப்போது", "எங்கே", "ஏன்", "இருக்கா", "செஞ்சிருக்கேனா", "வச்சிருக்கேனா"
+  ];
+  if (questionWords.some((word) => ` ${text} `.includes(` ${word} `))) return null;
+  const ambiguousFirstPerson = /\b(?:vachirukken|senjirukken)\b/.test(text) || /வச்சிருக்கேன்|செஞ்சிருக்கேன்/.test(text);
+  if (!naan && ambiguousFirstPerson) return null;
+  if (naan && /\bvachirukken\b/.test(text) && !/senj|koduth|kuduth|செஞ்ச|கொடுத்த|குடுத்த/.test(text)) return null;
+  if (naan && /வச்சிருக்கேன்/.test(text) && !/செஞ்ச|கொடுத்த|குடுத்த/.test(text)) return null;
+
+  // Ignore an explicit date when looking for the amount. Otherwise a date such
+  // as 2026-12-23 could be mistaken for the rupee/gram value.
+  const amountText = voiceNormalize(raw.replace(/\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\b/g, " "));
+  const gramMatch = amountText.match(/(\d+(?:\.\d+)?)\s*(?:grams?|g|கிராம்)(?:\s|$)/);
+  const numbers = Array.from(amountText.matchAll(/\d[\d,]*(?:\.\d+)?/g))
+    .map((match) => Number(match[0].replace(/,/g, "")))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const labelledAmount = amountText.match(/(\d+(?:\.\d+)?)(?:\s+\d+\s*k)?\s*(?:moi|மொய்|rupees?|rooba|roopai|ரூபாய்|ரூபா)(?:\s|$)/);
   const kind: "moi" | "gold" = gramMatch ? "gold" : "moi";
-  const amount = gramMatch ? Number(gramMatch[1]) : plainMatch ? Number(plainMatch[1]) : 0;
+  const amount = gramMatch ? Number(gramMatch[1]) : labelledAmount ? Number(labelledAmount[1]) : numbers.find((value) => kind === "gold" ? value >= 0.5 : value >= 10) ?? 0;
   if (!amount || amount <= 0) return null;
   if (kind === "moi" && amount < 10) return null;
   if (kind === "gold" && (amount < 0.5 || amount > MAX_GRAMS)) return null;
 
   // Must sound like a statement of action, not a question.
-  const hasVerb = /செஞ்சிருக்கேன்|செஞ்சிருக்கான்|செஞ்சிருக்கா|செஞ்சேன்|செஞ்சிருக்கீங்க|கொடுத்திருக்கேன்|கொடுத்தேன்|குடுத்திருக்கேன்|குடுத்தேன்|வச்சிருக்கேன்|வச்சிருக்கான்|வச்சிருக்கா|வச்சிருக்கீங்க|senjirukan|senjen|koduthirukken|koduthen|kuduthirukken|vachirukken|vachirukkan|add pannu|save pannu|update pannu|podunga|add pannunga/.test(q);
+  const hasVerb = /செஞ்சிருக்கேன்|செஞ்சிருக்கான்|செஞ்சிருக்கா|செஞ்சிருக்கீங்க|செஞ்சேன்|கொடுத்திருக்கேன்|கொடுத்தேன்|குடுத்திருக்கேன்|குடுத்தேன்|வச்சிருக்கேன்|வச்சிருக்கான்|வச்சிருக்கா|வச்சிருக்கீங்க|பதிவு|சேர்|சேர்த்த|எழுது|சேமி|senjirukan|senjirukka|senjirukeen|senjen|koduthirukken|koduthen|kuduthirukken|kuduthen|vachirukken|vachirukkan|vachirukka|vaanginen|add pannu|save pannu|update pannu|podunga|add pannunga|\badd\b|\bsave\b|\bupdate\b|\brecord\b/.test(text);
   if (!hasVerb) return null;
 
   // Person: known name first, then "X ku ..." / "naan X ku ..." patterns.
   let person = "";
   for (const name of persons) {
-    const needle = normalize(name);
-    if (needle && q.includes(needle) && needle.length > person.length) person = name;
+    for (const variant of personVariants(name)) {
+      if (variant && ` ${text} `.includes(` ${variant} `) && variant.length > person.length) person = name;
+    }
   }
   if (!person) {
-    const beforeKu = q.match(/^(.+?)\s+(?:ku|kuda|kitta|கு|கிட்ட|கிட)(?=$|\s)/);
-    const afterNaan = q.match(/\bnaan\s+(.+?)\s+(?:ku|kuda|kitta|கு|கிட்ட|கிட)(?=$|\s)/);
-    const raw = (afterNaan ? afterNaan[1] : beforeKu ? beforeKu[1] : "").trim();
-    person = raw.replace(/^(inaiku|nethu|naalaiku|today|yesterday)\s+/i, "").trim();
+    // Preserve the speaker's original Latin capitalization when extracting a
+    // new name; normalized text is only used for matching and grammar.
+    const rawBefore = raw.match(/^(.+?)\s+(?:ku|kuda|kitta|kittadi|kittu|kita|kida|கு|கிட்ட|கிட|கோ)(?=\s|$)/i);
+    if (rawBefore) {
+      person = rawBefore[1].trim().replace(/^(?:naan|enakku|yenakku|nee|ungal|நான்|எனக்கு)\s+/i, "").trim();
+    }
+  }
+  if (!person) {
+    const tokens = text.split(" ").filter(Boolean);
+    const markers = new Set(["ku", "kuda", "kitta", "kittadi", "kittu", "kita", "kida", "கு", "கிட்ட", "கிட", "கோ"]);
+    const markerIndex = tokens.findIndex((token) => markers.has(token));
+    if (markerIndex > 0) {
+      const before = tokens.slice(0, markerIndex);
+      const leadingStopwords = new Set(["naan", "enakku", "yenakku", "nee", "ungal", "நான்", "எனக்கு"]);
+      while (before.length && leadingStopwords.has(before[0])) before.shift();
+      person = before.slice(-3).join(" ");
+    }
   }
   if (!person || person.length < 2) return null;
 
   // Direction: "naan ... senjirukan/koduthen" => I gave. "X vachirukkan" => received.
-  const direction = /\bnaan\b/.test(q) && /செஞ்ச|கொடுத்த|குடுத்த|senj|koduth|kuduth/.test(q) ? "given" : /வச்சிருக்கான்|வச்சிருக்கா|கொடுத்திருக்கான்|vachirukkan/.test(q) ? "received" : /\bnaan\b/.test(q) ? "given" : "received";
+  const gave = (naan && /செஞ்ச|கொடுத்த|குடுத்த|senj|koduth|kuduth/.test(text))
+    || /கொடுத்தேன்|குடுத்தேன்|கொடுத்திருக்கேன்|குடுத்திருக்கேன்|\bkoduthen\b|\bkoduthirukken\b|\bkuduthen\b|\bkuduthirukken\b/.test(text);
+  const received = !naan && (/வச்சிருக்கான்|வச்சிருக்கா|வாங்கினேன்|\bvachirukkan\b|\bvachirukka\b|\bvaanginen\b/.test(text));
+  const direction = gave ? "given" : received ? "received" : naan ? "given" : "received";
 
-  // Date words.
-  const dayOffset = /nethu|நேத்து|yesterday/.test(q) ? -1 : /naalaiku|நாளைக்கு|tomorrow/.test(q) ? 1 : 0;
-  const date = new Date(Date.now() + dayOffset * 86400000).toISOString().slice(0, 10);
+  // Date words and explicit ISO dates are supported in voice commands too.
+  const explicit = raw.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  const dayFirst = raw.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+  let date = indiaDate();
+  if (explicit) {
+    const candidate = `${explicit[1]}-${explicit[2].padStart(2, "0")}-${explicit[3].padStart(2, "0")}`;
+    if (!validDate(candidate)) return null;
+    date = candidate;
+  } else if (dayFirst) {
+    const candidate = `${dayFirst[3]}-${dayFirst[2].padStart(2, "0")}-${dayFirst[1].padStart(2, "0")}`;
+    if (!validDate(candidate)) return null;
+    date = candidate;
+  } else {
+    const dayOffset = /நேத்து|\bnethu\b|\bnethru\b|\byesterday\b/.test(text) ? -1 : /நாளைக்கு|\bnaalaiku\b|\bnaalai\b|\btomorrow\b/.test(text) ? 1 : 0;
+    date = addDays(date, dayOffset);
+  }
 
-  const purity = /24\s*k/.test(q) ? "24K" : /18\s*k/.test(q) ? "18K" : "22K";
-  const item_type = /chain|செயின்/.test(q) ? "Chain" : /ring|மோதிரம்/.test(q) ? "Ring" : /bangle|வளையல்/.test(q) ? "Bangle" : /earring|காதணி/.test(q) ? "Earring" : /necklace|நெக்லஸ்|மாலை/.test(q) ? "Necklace" : "";
+  const purity = /24\s*k/.test(text) ? "24K" : /18\s*k/.test(text) ? "18K" : "22K";
+  const item_type = /chain|செயின்/.test(text) ? "Chain" : /ring|மோதிரம்/.test(text) ? "Ring" : /bangle|வளையல்/.test(text) ? "Bangle" : /earring|காதணி/.test(text) ? "Earring" : /necklace|நெக்லஸ்|மாலை/.test(text) ? "Necklace" : "";
   const displayName = person.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
   return { kind, person: displayName, amount, direction, date, purity, item_type };
 };
 
-const answerQuestion = async (env: any, user: any, question: string) => {
-  const q = normalize(question);
-  const [moiPersons, goldPersons] = await Promise.all([
-    all(env.DB, "SELECT DISTINCT person FROM moi_entries WHERE user_id=? ORDER BY person LIMIT 500", user.id),
-    all(env.DB, "SELECT DISTINCT person FROM gold_entries WHERE user_id=? ORDER BY person LIMIT 500", user.id)
+type MoiDateQuery = { start: string; end: string; label: string };
+const INDIA_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const indiaDate = (date = new Date()): string => new Date(date.getTime() + INDIA_OFFSET_MS).toISOString().slice(0, 10);
+const addDays = (date: string, offset: number): string => {
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day + offset));
+  return value.toISOString().slice(0, 10);
+};
+const validDate = (date: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day));
+  return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day;
+};
+const getMoiDateQuery = (question: string): MoiDateQuery | null => {
+  const raw = fromTamilDigits(String(question ?? ""));
+  const explicit = raw.match(/\b(\d{4}[-/]\d{1,2}[-/]\d{1,2})\b/);
+  if (explicit) {
+    const parts = explicit[1].split(/[-/]/).map(Number);
+    const date = `${parts[0]}-${String(parts[1]).padStart(2, "0")}-${String(parts[2]).padStart(2, "0")}`;
+    if (validDate(date)) return { start: date, end: date, label: date };
+  }
+  const dayFirst = raw.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+  if (dayFirst) {
+    const date = `${dayFirst[3]}-${dayFirst[2].padStart(2, "0")}-${dayFirst[1].padStart(2, "0")}`;
+    if (validDate(date)) return { start: date, end: date, label: date };
+  }
+  const q = voiceNormalize(raw);
+  const today = indiaDate();
+  const has = (words: string[]) => words.some((word) => ` ${q} `.includes(` ${word} `));
+  if (has(["இன்று", "இன்றைய", "இன்றைக்கு", "inaiku", "inaikku", "indru", "inaiya", "today", "today s"])) return { start: today, end: today, label: "இன்று" };
+  if (has(["நேத்து", "நேத்தைக்கு", "நேற்றைய", "நேற்றுக்கு", "nethu", "nethru", "nethraiya", "nethraikku", "yesterday"])) {
+    const date = addDays(today, -1);
+    return { start: date, end: date, label: "நேத்து" };
+  }
+  if (has(["நாளைக்கு", "நாளைக்கி", "நாளைய", "naalaiku", "naalaikku", "naalai", "naalaiya", "tomorrow"])) {
+    const date = addDays(today, 1);
+    return { start: date, end: date, label: "நாளைக்கு" };
+  }
+  if (has(["இந்த வாரம்", "indha vary", "indha valai", "this week"])) {
+    const current = new Date(`${today}T00:00:00Z`);
+    const mondayOffset = (current.getUTCDay() + 6) % 7;
+    const start = addDays(today, -mondayOffset);
+    return { start, end: addDays(start, 6), label: "இந்த வாரம்" };
+  }
+  if (has(["இந்த மாதம்", "indha matham", "this month"])) {
+    const start = `${today.slice(0, 7)}-01`;
+    const end = addDays(start, 32).slice(0, 7) + "-01";
+    return { start, end: addDays(end, -1), label: "இந்த மாதம்" };
+  }
+  return null;
+};
+const filterMoiDate = (rows: any[], query: MoiDateQuery | null): any[] => query
+  ? rows.filter((row) => {
+      const date = String(row.entry_date || row.created_at || "").slice(0, 10);
+      return date >= query.start && date <= query.end;
+    })
+  : rows;
+
+const rowTotal = (row: any, kind: "moi" | "gold"): number =>
+  Number(kind === "gold" ? row.grams : row.amount) || 0;
+
+const amountCheckAnswer = (rows: any[], kind: "moi" | "gold", target: number, name: string): string => {
+  const pending = pendingRows(rows, kind);
+  const groups = groupRowsByPerson(pending);
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.001;
+  const exactGroup = groups.find((group) => same(sumRowsBalance(group, kind), target));
+  const exactRows = pending.filter((row) => same(rowTotal(row, kind), target) || same(sumRowBalance(row, kind), target));
+  const hit = exactGroup ?? (exactRows.length ? groupRowsByPerson(exactRows)[0] : null);
+  const total = sumRowsBalance(pending, kind);
+  if (hit) {
+    const count = hit.length > 1 ? ` (${toTamilDigits(String(hit.length))} பதிவுகள்)` : "";
+    return `ஆமா, ${name} — ${amountLabel(target, kind)} பதிவு${count} உள்ளது. தற்போதைய மொத்த நிலுவை ${amountLabel(total, kind)}.`;
+  }
+  const settledHit = rows.some((row) => row.status === "settled" && same(rowTotal(row, kind), target));
+  if (settledHit) return `அந்த ${amountLabel(target, kind)} பதிவு ஏற்கனவே முடிஞ்சது. தற்போதைய மொத்த நிலுவை ${amountLabel(total, kind)}.`;
+  return `இல்லை, ${name} — ${amountLabel(target, kind)} இல்லை. ${summarizeRows(rows, kind)}`;
+};
+
+const personVariants = (person: string): string[] => {
+  const key = personKey(person);
+  const variants = new Set<string>([voiceNormalize(person), key]);
+  for (const [alias, canonical] of Object.entries(PERSON_ALIASES)) {
+    if (canonical === key) variants.add(alias);
+  }
+  return [...variants].map(voiceNormalize).filter(Boolean);
+};
+
+const editDistance = (a: string, b: string): number => {
+  const left = Array.from(a);
+  const right = Array.from(b);
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      current[j] = Math.min(
+        current[j - 1] + 1,
+        previous[j] + 1,
+        previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1)
+      );
+    }
+    previous = current;
+  }
+  return previous[right.length];
+};
+
+const fuzzyPerson = (persons: string[], text: string): string => {
+  const ignored = new Set(["irukka", "irukken", "irukkena", "irukku", "vachirukken", "vachirukkena", "senjirukken", "thedu", "find", "sollu", "paaru", "evlo", "enakku", "yenakku", "naan", "kitta", "kittu", "kita", "kuda"]);
+  const tokens = text.split(" ").filter((token) => token.length >= 4 && !ignored.has(token));
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestPerson = "";
+  let ambiguous = false;
+  for (const person of persons) {
+    for (const variant of personVariants(person)) {
+      if (variant.includes(" ")) continue;
+      const allowance = variant.length >= 8 ? 2 : 1;
+      for (const token of tokens) {
+        if (Math.abs(token.length - variant.length) > allowance) continue;
+        const distance = editDistance(token, variant);
+        if (distance === 0 || distance > allowance) continue;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestPerson = person;
+          ambiguous = false;
+        } else if (distance === bestDistance && personKey(person) !== personKey(bestPerson)) {
+          ambiguous = true;
+        }
+      }
+    }
+  }
+  return ambiguous ? "" : bestPerson;
+};
+
+const answerQuestion = async (env: any, user: any, question: string): Promise<any> => {
+  const text = voiceNormalize(question);
+  const [moiRows, goldRows] = await Promise.all([
+    all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? ORDER BY created_at DESC", user.id),
+    all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? ORDER BY created_at DESC", user.id)
   ]);
-  const persons = [...new Set([...moiPersons.map((r: any) => String(r.person)), ...goldPersons.map((r: any) => String(r.person))])];
+  const persons: string[] = Array.from(new Set([
+    ...moiRows.map((row: any) => String(row.person ?? "")),
+    ...goldRows.map((row: any) => String(row.person ?? ""))
+  ]).values()).filter(Boolean);
 
   // 0) Voice command — a statement that updates data, e.g.
   //    "Sandy ku inaiku naan 8 gram senjirukan" -> save + confirm.
-  const command = parseVoiceCommand(q, persons);
+  const command = parseVoiceCommand(String(question), persons);
   if (command) {
     const payload = { person: command.person, direction: command.direction, entry_date: command.date, source: "voice" };
     if (command.kind === "gold") {
@@ -429,166 +673,242 @@ const answerQuestion = async (env: any, user: any, question: string) => {
     return { intent: "command_moi", answer_ta: answer, matches: [], created: view, created_kind: "moi" as const };
   }
 
-  // Find a known person mentioned in the question (longest match wins).
+  const dateQuery = getMoiDateQuery(question);
+  const explicitDate = fromTamilDigits(String(question ?? "")).match(/\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\b/);
+  if (explicitDate && !dateQuery) {
+    return { intent: "invalid_date", answer_ta: "தேதி சரியாக இல்லை. YYYY-MM-DD format-la மறுபடி சொல்லுங்க.", matches: [] };
+  }
+  const hasMoiWord = /மொய்|மொய்ய|பணம்|moi|rupees?|rooba|roopai|ரூபாய்|ரூபா/.test(text);
+  const hasGoldWord = /நகை|நகையை|தங்கம்|கிராம்|nagai|gold|grams?/.test(text);
+  const asksOwed = /செய்ய\s*(?:வேண்டும்|வேணும்|ணும்|னும்)|திரும்ப\s*செய்ய\s*(?:வேண்டும்|வேணும்|ணும்|னும்)|திரும்ப செய்யணும்|செய்யணும்|செய்யனும்|தர வேணும்|தரணும்|திரும்ப தர|கொடுக்க\s*(?:வேண்டும்|வேணும்|ணும்|னும்)|தர\s*(?:வேண்டும்|வேணும்|ணும்|னும்)|thirumba seiyanum|thirumbi seiyanum|seiyanum|seiyyanum|thara vendum|thirumba thara|thirumba seiyya|seiyya vendum|koduka\s*(?:vendum|venum)|kodukka\s*(?:vendum|venum)|kodukkanum/.test(text);
+  const asksReceivable = /திரும்ப வரணும்|வரணும்|வரனும்|வர\s*(?:வேண்டும்|வேணும்|ணும்|னும்)|திரும்ப வரும்|thirumba varanum|thirumbi varanum|thirumba varum|varanum|thirumba varathu|varum/.test(text);
+  const asksSummary = /மொத்தம்|motham|total|summary|ellame|full|overall/.test(text);
+  const asksDetail = /கொடுத்து\s*இருக்காங்க|கொடுத்திருக்காங்க|கொடுத்திருக்கின்றனர்|செய்திருக்காங்க|koduthu\s*irukanga|koduthirukanga|koduthirukkanga|செஞ்சிருக்காங்க|செஞ்சிருக்காங்களா|senjirukanga|yaar yaar|ellame sollu|full detail|detailed|அனைத்தும்/.test(text);
+  const asksSearch = /தேடு|தெடு|find|search|பற்றி|about|பெயர்|person|phone/.test(text);
+  const asksBalance = /(?:enakku|yenakku|enakku|எனக்கு|என்னுடைய).*(?:irukken|irukkena|irukku|irukka|pakki|balance)/.test(text)
+    || /(?:enakku|yenakku|enakku|எனக்கு|என்னுடைய).*(?:evlo|எவ்வளவு).*(?:moi|nagai|gold|மொய்|நகை|பணம்|கிராம்)/.test(text)
+    || /(?:yaar|yaaru|evar|யார்|யாரு|எவர்).*(?:evlo|எவ்வளவு).*(?:irukken|irukka|irukku|vachirukken|senjirukken|pakki|balance)/.test(text)
+    || /(?:yaar|yaaru|evar|யார்|யாரு|எவர்).*(?:evlo|எவ்வளவு).*(?:moi|nagai|gold|மொய்|நகை|பணம்|கிராம்|இருக்க)/.test(text);
+  const asksWhat = /என்ன|enna/.test(text);
+  const unrelatedQuestion = /eppadi|eppo|எப்படி|எப்போது|வானிலை|weather/.test(text);
+  const personBalanceQuestion = /இருக்கிறது|இருக்கிறான்|இருக்கிறாள்|இருக்கிறார்கள்|இருக்கிறேன்|இருக்கிறோம்|இருக்கீங்க|irukkirathu|irukkiranga|irukkiren|irukkiram|irukka|irukken|irukkena|irukku|vachirukken|vachirukkena|senjirukken|senjirukkena|வச்சிருக்கா|வச்சிருக்கேன்|செஞ்சிருக்கேன்|இருக்கா|இருக்கேன்/.test(text);
+  const hasDataIntent = hasMoiWord || hasGoldWord || asksOwed || asksReceivable || asksSummary || asksDetail || asksSearch || asksBalance
+    || (personBalanceQuestion && !unrelatedQuestion) || (dateQuery && asksWhat)
+    || /எவ்வளவு|evlo|thogai|amount|balance|பாக்கி|pakki|thirumba|திரும்ப|entry|entries|record|பதிவு|yaar|yaaru|evar|எவர்|யாரு|யார்|kitta|kittu|kita|கிட்ட|கிட/.test(text)
+    || (/\d/.test(text) && !unrelatedQuestion);
+  const includeMoi = !hasGoldWord || hasMoiWord;
+  const includeGold = !hasMoiWord || hasGoldWord;
+
+  // Find a known person with word boundaries. Try the longest name first so
+  // "Ramu Kumar" is not confused with "Ramu". Aliases also make Tamil and
+  // Tanglish queries find the same ledger person.
   let matchedPerson = "";
-  for (const person of persons) {
-    const needle = normalize(person);
-    if (needle && q.includes(needle) && needle.length > matchedPerson.length) matchedPerson = needle;
-    const firstWord = needle.split(" ")[0];
-    if (firstWord && firstWord.length >= 3 && q.includes(firstWord) && firstWord.length > matchedPerson.length) matchedPerson = firstWord;
+  const sortedPersons = [...persons].sort((a, b) => personKey(b).length - personKey(a).length);
+  for (const person of sortedPersons) {
+    for (const variant of personVariants(person)) {
+      if (variant && ` ${text} `.includes(` ${variant} `)) {
+        matchedPerson = person;
+        break;
+      }
+    }
+    if (matchedPerson) break;
   }
-  // Fallback: extract a name before Tamil/Tanglish suffix words.
+  if (!matchedPerson) matchedPerson = fuzzyPerson(sortedPersons, text);
+
+  // If the name is new (not in the ledger yet), still understand "X ku ..."
+  // and return a useful not-found answer instead of guessing a different intent.
   if (!matchedPerson) {
-    const extracted = q.match(/(?:^|\s)([\u0B80-\u0BFFa-z][\u0B80-\u0BFFa-z ]{1,30}?)\s+(?:கிட்ட|கிட|கு|ஐ|ஆ|யார்|எவர்|இடம்|கோ|kitta|kuda|ku|ai|a|yaar|evar|idam|ko)(?=$|\s)/);
-    const candidate = extracted ? extracted[1].trim() : "";
-    if (candidate && !["yaar", "evar", "யார்", "எவர்", "ellame", "motham", "total"].includes(candidate)) matchedPerson = candidate;
-  }
-
-  const amountInQuestion = (() => {
-    const m = q.match(/\b(\d{2,9})\b/);
-    return m ? Number(m[1]) : 0;
-  })();
-  const gramsInQuestion = (() => {
-    const m = q.match(/(\d+(?:\.\d+)?)\s*(?:கிராம்|grams?|g)\b/);
-    return m ? Number(m[1]) : 0;
-  })();
-  const wantsGold = /நகை|தங்கம்|கிராம்|nagai|gold|gram/.test(q);
-
-  const pending = async (direction: string) =>
-    all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? AND direction=? AND status='pending' ORDER BY created_at DESC", user.id, direction);
-  const pendingGold = async (direction: string) =>
-    all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? AND direction=? AND status='pending' ORDER BY created_at DESC", user.id, direction);
-
-  // 1) Full detail — "yaar yaar ithu varaikum senjirukanga?" (moi + gold).
-  //    Checked before person matching so "yaar" is never taken as a name.
-  if (/செஞ்சிருக்காங்க|செஞ்சிருக்காங்களா|senjirukanga|yaar yaar|ellame sollu|full detail|detailed/.test(q)) {
-    const [moiAll, goldAll] = await Promise.all([
-      all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 100", user.id),
-      all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? ORDER BY created_at DESC LIMIT 100", user.id)
-    ]);
-    if (!moiAll.length && !goldAll.length) {
-      return { intent: "detail_empty", answer_ta: "இன்னும் எந்த மொய்யும் நகையும் add பண்ணலை. Voice-ல சொல்லுங்க, நான் add பண்றேன்.", matches: [] };
-    }
-    const parts: string[] = [];
-    if (moiAll.length) parts.push(`மொய் ${toTamilDigits(String(moiAll.length))} பதிவு: ${moiAll.slice(0, 8).map(describeEntry).join(" ")}`);
-    if (goldAll.length) parts.push(`நகை ${toTamilDigits(String(goldAll.length))} பதிவு: ${goldAll.slice(0, 8).map(describeGold).join(" ")}`);
-    return { intent: "detail", answer_ta: parts.join(" "), matches: [...moiAll, ...goldAll] };
-  }
-
-  // 2) Person-specific question across BOTH moi and gold.
-  if (matchedPerson) {
-    const [moiRows, goldRows] = await Promise.all([
-      all(env.DB, "SELECT * FROM moi_entries WHERE user_id=? AND lower(person) LIKE ? ORDER BY created_at DESC LIMIT 20", user.id, `%${matchedPerson}%`),
-      all(env.DB, "SELECT * FROM gold_entries WHERE user_id=? AND lower(person) LIKE ? ORDER BY created_at DESC LIMIT 20", user.id, `%${matchedPerson}%`)
-    ]);
-    if (!moiRows.length && !goldRows.length) {
-      return { intent: "person_not_found", answer_ta: `“${matchedPerson}” அப்படின்னு எந்த மொய்யும் நகையும் என்கிட்ட இல்லை. பேரை மறுபடி சொல்லுங்க.`, matches: [] };
-    }
-    if (gramsInQuestion > 0 && goldRows.length) {
-      const hit = goldRows.find((row: any) => Number(row.grams) === gramsInQuestion);
-      const answer = hit ? `ஆமா, ${describeGold(hit)}` : `${goldRows[0].person} கிட்ட ${tamilGrams(gramsInQuestion)} கிராம் நகை இல்லை. ${describeGold(goldRows[0])}`;
-      return { intent: "person_gold_check", answer_ta: answer, matches: goldRows };
-    }
-    if (amountInQuestion > 0 && moiRows.length) {
-      const hit = moiRows.find((row: any) => Number(row.amount) === amountInQuestion);
-      const answer = hit
-        ? `ஆமா, ${describeEntry(hit)}`
-        : `${moiRows[0].person} கிட்ட ₹${tamilAmount(amountInQuestion)} மொய் இல்லை. ${describeEntry(moiRows[0])}`;
-      return { intent: "person_amount_check", answer_ta: answer, matches: moiRows };
-    }
-    const parts: string[] = [];
-    if (moiRows.length) parts.push(moiRows.map(describeEntry).join(" "));
-    if (goldRows.length) parts.push(goldRows.map(describeGold).join(" "));
-    return { intent: "person", answer_ta: parts.join(" "), matches: [...moiRows, ...goldRows] };
-  }
-
-  // 3) Gold owed / receivable / summary.
-  if (wantsGold && /திரும்ப செய்யணும்|செய்யணும்|தர வேணும்|திரும்ப தர|thirumba seiyanum|seiyanum|seiyyanum|thara vendum|thirumba thara|thirumba seiyya/.test(q)) {
-    const rows = await pendingGold("received");
-    return {
-      intent: "gold_owed",
-      answer_ta: goldListAnswer("நீங்க நகை திரும்ப செய்யணும்:", rows, "நல்ல செய்தி! யாருக்கும் நகை திரும்ப செய்யணும்னு எதுவும் இல்லை."),
-      matches: rows
-    };
-  }
-  if (wantsGold && /திரும்ப வரணும்|வரணும்|திரும்ப வரும்|thirumba varanum|thirumba varum|varanum|thirumba varathu/.test(q)) {
-    const rows = await pendingGold("given");
-    return {
-      intent: "gold_receivable",
-      answer_ta: goldListAnswer("உங்களுக்கு நகை திரும்ப வரணும்:", rows, "உங்களுக்கு நகை திரும்ப வரணும்னு எதுவும் இல்லை."),
-      matches: rows
-    };
-  }
-  if (wantsGold && /மொத்தம்|motham|total|summary|ellame|full/.test(q)) {
-    const [owed, receivable] = await Promise.all([pendingGold("received"), pendingGold("given")]);
-    const owedTotal = owed.reduce((s: number, r: any) => s + Math.max(0, Number(r.grams) - Number(r.returned_grams)), 0);
-    const recvTotal = receivable.reduce((s: number, r: any) => s + Math.max(0, Number(r.grams) - Number(r.returned_grams)), 0);
-    return {
-      intent: "gold_summary",
-      answer_ta: `நகை மொத்தம் நீங்க ${toTamilDigits(String(owed.length))} பேருக்கு ${tamilGrams(owedTotal)} கிராம் திரும்ப செய்யணும். உங்களுக்கு ${toTamilDigits(String(receivable.length))} பேரு ${tamilGrams(recvTotal)} கிராம் திரும்ப செய்யணும்.`,
-      matches: [...owed, ...receivable]
-    };
-  }
-
-  // 4) Moi owed — "Yaaruku evlo thirumba seiyanum?" (Tamil script + Tanglish).
-  if (/திரும்ப செய்யணும்|செய்யணும்|தர வேணும்|திரும்ப தர|thirumba seiyanum|seiyanum|seiyyanum|thara vendum|thirumba thara|thirumba seiyya/.test(q)) {
-    const rows = await pending("received");
-    return {
-      intent: "owed",
-      answer_ta: listAnswer("நீங்க திரும்ப செய்யணும்:", rows, "நல்ல செய்தி! யாருக்கும் திரும்ப செய்யணும்னு எதுவும் இல்லை. எல்லாம் முடிஞ்சாச்சு."),
-      matches: rows
-    };
-  }
-
-  // 5) Moi receivable — "Enakku thirumba evlo varanum?"
-  if (/திரும்ப வரணும்|வரணும்|திரும்ப வரும்|thirumba varanum|thirumba varum|varanum|thirumba varathu/.test(q)) {
-    const rows = await pending("given");
-    return {
-      intent: "receivable",
-      answer_ta: listAnswer("உங்களுக்கு திரும்ப வரணும்:", rows, "உங்களுக்கு திரும்ப வரணும்னு எதுவும் இல்லை. எல்லாரும் திரும்ப செஞ்சாச்சு."),
-      matches: rows
-    };
-  }
-
-  // 6) Moi totals / summary
-  if (/மொத்தம்|motham|total|summary|ellame|full/.test(q)) {
-    const [owed, receivable] = await Promise.all([pending("received"), pending("given")]);
-    const owedTotal = owed.reduce((s: number, r: any) => s + Math.max(0, Number(r.amount) - Number(r.returned_amount)), 0);
-    const recvTotal = receivable.reduce((s: number, r: any) => s + Math.max(0, Number(r.amount) - Number(r.returned_amount)), 0);
-    return {
-      intent: "summary",
-      answer_ta: `மொத்தம் நீங்க ${toTamilDigits(String(owed.length))} பேருக்கு ₹${tamilAmount(owedTotal)} திரும்ப செய்யணும். உங்களுக்கு ${toTamilDigits(String(receivable.length))} பேரு ₹${tamilAmount(recvTotal)} திரும்ப செய்யணும்.`,
-      matches: [...owed, ...receivable]
-    };
-  }
-
-  // 7) Generic keyword search across both tables
-  const tokens = q.split(" ").filter((t) => t.length >= 3 && !["moi", "evlo", "yaar", "evar", "sollu", "paarunga", "paaru", "thedu", "find", "மொய்", "எவ்வளவு", "யாரு", "எவர்", "சொல்லு", "பாருங்க", "பாரு", "தேடு", "கிட்ட", "kitta", "நகை", "தங்கம்", "nagai", "gold"].includes(t));
-  if (tokens.length) {
-    const clauses = tokens.slice(0, 3).map(() => "lower(person) LIKE ?").join(" OR ");
-    const params = tokens.slice(0, 3).map((t) => `%${t}%`);
-    const [moiRows, goldRows] = await Promise.all([
-      all(env.DB, `SELECT * FROM moi_entries WHERE user_id=? AND (${clauses}) ORDER BY created_at DESC LIMIT 20`, user.id, ...params),
-      all(env.DB, `SELECT * FROM gold_entries WHERE user_id=? AND (${clauses}) ORDER BY created_at DESC LIMIT 20`, user.id, ...params)
-    ]);
-    if (moiRows.length || goldRows.length) {
-      const parts: string[] = [];
-      if (moiRows.length) parts.push(moiRows.map(describeEntry).join(" "));
-      if (goldRows.length) parts.push(goldRows.map(describeGold).join(" "));
-      return { intent: "search", answer_ta: parts.join(" "), matches: [...moiRows, ...goldRows] };
+    const tokens = text.split(" ").filter(Boolean);
+    const markers = new Set(["kitta", "kuda", "ku", "kittadi", "kittu", "kita", "kida", "கிட்ட", "கிட", "கு", "கோ"]);
+    const markerIndex = tokens.findIndex((token) => markers.has(token));
+    const leadingStopwords = new Set(["naan", "enakku", "yenakku", "enakku", "nee", "ungal", "en", "நான்", "எனக்கு", "உன்னுடைய"]);
+    if (markerIndex > 0) {
+      const before = tokens.slice(0, markerIndex);
+      while (before.length && leadingStopwords.has(before[0])) before.shift();
+      const candidateTokens = before.slice(-3);
+      const candidate = candidateTokens.join(" ");
+      const rejected = new Set(["yaar", "yaaru", "evar", "evlo", "sollu", "paaru", "thedu", "find", "யார்", "யாரு", "எவர்", "எவ்வளவு", "சொல்லு", "பாரு", "தேடு"]);
+      if (candidate && !candidateTokens.some((token) => rejected.has(token))) matchedPerson = candidate;
     }
   }
 
-  return {
+  const rowsForPerson = (rows: any[]) => rows.filter((row) => personKey(row.person) === personKey(matchedPerson));
+  const personMoiAll = matchedPerson ? rowsForPerson(moiRows) : [];
+  const personGoldAll = matchedPerson ? rowsForPerson(goldRows) : [];
+  const personMoi = filterMoiDate(personMoiAll, dateQuery);
+  const personGold = filterMoiDate(personGoldAll, dateQuery);
+  const visibleMoi = includeMoi ? personMoi : [];
+  const visibleGold = includeGold ? personGold : [];
+  const directName = matchedPerson && (personKey(text) === personKey(matchedPerson) || personVariants(matchedPerson).some((variant) => personKey(text) === personKey(variant)));
+
+  const unknown = () => ({
     intent: "unknown",
-    answer_ta: "புரியலை. கேள்வி கேளுங்க: “ராமு கிட்ட எவ்வளவு மொய்?” · “யாருக்கு நகை திரும்ப செய்யணும்?” — இல்லை add பண்ண சொல்லுங்க: “Sandy ku inaiku naan 8 gram senjirukan”.",
+    answer_ta: "புரியலை. Moi Book-பற்றி மட்டும் கேள்வி கேளுங்க. எடுத்துக்காட்டு: “Ramu kitta evlo moi?” · “யாருக்கு நகை திரும்ப செய்யணும்?” · “நாளைக்கு என்ன மொய்?”",
     matches: []
-  };
+  });
+
+  // A person's name alone is a valid lookup, but an unrelated question that
+  // happens to contain a name must not return ledger data as if it were an answer.
+  if (matchedPerson && !hasDataIntent && !asksSearch && !directName) return unknown();
+
+  // 1) Full detail — both ledgers, grouped once per person.
+  if (asksDetail) {
+    const detailMoi = includeMoi ? filterMoiDate(moiRows, dateQuery) : [];
+    const detailGold = includeGold ? filterMoiDate(goldRows, dateQuery) : [];
+    if (!detailMoi.length && !detailGold.length) {
+      return { intent: "detail_empty", answer_ta: dateQuery ? `${dateQuery.label}: எந்த மொய்யும் நகையும் இல்லை.` : "இன்னும் எந்த மொய்யும் நகையும் add பண்ணலை. Voice-ல சொல்லுங்க, நான் add பண்றேன்.", matches: [] };
+    }
+    const parts: string[] = [];
+    if (detailMoi.length) parts.push(`மொய் ${toTamilDigits(String(detailMoi.length))} பதிவுகள் (${toTamilDigits(String(groupRowsByPerson(detailMoi).length))} பேர்): ${summarizeRows(detailMoi, "moi")}`);
+    if (detailGold.length) parts.push(`நகை ${toTamilDigits(String(detailGold.length))} பதிவுகள் (${toTamilDigits(String(groupRowsByPerson(detailGold).length))} பேர்): ${summarizeRows(detailGold, "gold")}`);
+    return { intent: "detail", answer_ta: parts.join(" "), matches: [...detailMoi, ...detailGold] };
+  }
+
+  // 2) Person-specific question across both ledgers.
+  if (matchedPerson) {
+    if (!visibleMoi.length && !visibleGold.length) {
+      const kindText = hasGoldWord && !hasMoiWord ? "நகை" : hasMoiWord && !hasGoldWord ? "மொய்" : "மொய்யும் நகையும்";
+      return {
+        intent: "person_not_found",
+        answer_ta: dateQuery ? `${dateQuery.label}: “${matchedPerson}” பற்றி ${kindText} பதிவு இல்லை.` : `“${matchedPerson}” பற்றி ${kindText} பதிவு இல்லை. பேரை மறுபடி சொல்லுங்க.`,
+        matches: []
+      };
+    }
+
+    // Amount/weight checks use current balances, not just the first row. This
+    // avoids saying "settled" when another pending entry for the same person exists.
+    const withoutDates = String(question ?? "").replace(/\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\b/g, " ");
+    const amountText = voiceNormalize(withoutDates);
+    const gramMatch = amountText.match(/(\d+(?:\.\d+)?)\s*(?:grams?|g|கிராம்)(?:\s|$)/);
+    const gramsInQuestion = gramMatch ? Number(gramMatch[1]) : 0;
+    const amountMatch = gramsInQuestion ? null : amountText.match(/\b(\d{2,9})\b/);
+    const amountInQuestion = amountMatch ? Number(amountMatch[1]) : 0;
+    const checkGold = gramsInQuestion > 0 || (hasGoldWord && !hasMoiWord && amountInQuestion > 0);
+    if (checkGold && amountInQuestion > 0 && visibleGold.length) {
+      return { intent: "person_gold_check", answer_ta: amountCheckAnswer(visibleGold, "gold", amountInQuestion, matchedPerson), matches: visibleGold };
+    }
+    if (gramsInQuestion > 0 && visibleGold.length) {
+      return { intent: "person_gold_check", answer_ta: amountCheckAnswer(visibleGold, "gold", gramsInQuestion, matchedPerson), matches: visibleGold };
+    }
+    if (amountInQuestion > 0 && !checkGold && visibleMoi.length) {
+      return { intent: "person_amount_check", answer_ta: amountCheckAnswer(visibleMoi, "moi", amountInQuestion, matchedPerson), matches: visibleMoi };
+    }
+
+    if (asksOwed || asksReceivable) {
+      const direction = asksOwed ? "received" : "given";
+      const moiPending = pendingRows(visibleMoi, "moi").filter((row) => row.direction === direction);
+      const goldPending = pendingRows(visibleGold, "gold").filter((row) => row.direction === direction);
+      const parts: string[] = [];
+      if (includeMoi) parts.push(`மொய்: ${listAnswer(`${matchedPerson} — ${asksOwed ? "திரும்ப செய்யணும்" : "திரும்ப வரணும்"}:`, moiPending, "தற்போது மொய் பாக்கி இல்லை.")}`);
+      if (includeGold) parts.push(`நகை: ${goldListAnswer(`${matchedPerson} — ${asksOwed ? "திரும்ப செய்யணும்" : "திரும்ப வரணும்"}:`, goldPending, "தற்போது நகை பாக்கி இல்லை.")}`);
+      return { intent: asksOwed ? "owed" : "receivable", answer_ta: parts.join(" "), matches: [...moiPending, ...goldPending] };
+    }
+
+    const parts: string[] = [];
+    if (visibleMoi.length) parts.push(`மொய்: ${summarizeRows(visibleMoi, "moi")}`);
+    if (visibleGold.length) parts.push(`நகை: ${summarizeRows(visibleGold, "gold")}`);
+    const prefix = dateQuery ? `${dateQuery.label}: ` : "";
+    return { intent: "person", answer_ta: prefix + parts.join(" "), matches: [...visibleMoi, ...visibleGold] };
+  }
+
+  const datedMoi = filterMoiDate(moiRows, dateQuery);
+  const datedGold = filterMoiDate(goldRows, dateQuery);
+  const visibleDatedMoi = includeMoi ? datedMoi : [];
+  const visibleDatedGold = includeGold ? datedGold : [];
+
+  // 3) Owed / receivable. Without an explicit kind, answer both ledgers and
+  // label each one so the response cannot be mistaken for a single ledger total.
+  if (asksOwed || asksReceivable) {
+    const direction = asksOwed ? "received" : "given";
+    const moiPending = pendingRows(visibleDatedMoi, "moi").filter((row) => row.direction === direction);
+    const goldPending = pendingRows(visibleDatedGold, "gold").filter((row) => row.direction === direction);
+    const parts: string[] = [];
+    if (includeMoi) parts.push(`மொய்: ${listAnswer(asksOwed ? "நீங்க திரும்ப செய்யணும்:" : "உங்களுக்கு திரும்ப வரணும்:", moiPending, asksOwed ? "மொய் பாக்கி இல்லை." : "உங்களுக்கு வர வேண்டிய மொய் இல்லை.")}`);
+    if (includeGold) parts.push(`நகை: ${goldListAnswer(asksOwed ? "நீங்க நகை திரும்ப செய்யணும்:" : "உங்களுக்கு நகை திரும்ப வரணும்:", goldPending, asksOwed ? "நகை பாக்கி இல்லை." : "உங்களுக்கு வர வேண்டிய நகை இல்லை.")}`);
+    const intent = asksOwed ? (includeGold && !includeMoi ? "gold_owed" : "owed") : (includeGold && !includeMoi ? "gold_receivable" : "receivable");
+    return { intent, answer_ta: parts.join(" "), matches: [...moiPending, ...goldPending] };
+  }
+
+  // 4) Totals / summary, with one count per person rather than one per row.
+  if (asksSummary || asksBalance) {
+    const summaryPart = (rows: any[], kind: "moi" | "gold") => {
+      const pending = pendingRows(rows, kind);
+      const owed = pending.filter((row) => row.direction === "received");
+      const receivable = pending.filter((row) => row.direction === "given");
+      return `நீங்க ${toTamilDigits(String(groupRowsByPerson(owed).length))} பேருக்கு ${amountLabel(sumRowsBalance(owed, kind), kind)} திரும்ப செய்யணும்; உங்களுக்கு ${toTamilDigits(String(groupRowsByPerson(receivable).length))} பேரு ${amountLabel(sumRowsBalance(receivable, kind), kind)} திரும்ப வரணும்.`;
+    };
+    const parts: string[] = [];
+    if (includeMoi) parts.push(`மொய் — ${summaryPart(visibleDatedMoi, "moi")}`);
+    if (includeGold) parts.push(`நகை — ${summaryPart(visibleDatedGold, "gold")}`);
+    const matches = [
+      ...pendingRows(visibleDatedMoi, "moi"),
+      ...pendingRows(visibleDatedGold, "gold")
+    ];
+    return { intent: includeGold && !includeMoi ? "gold_summary" : "summary", answer_ta: parts.join(" "), matches };
+  }
+
+  // 5) Date-only questions, e.g. "நாளைக்கு என்ன மொய்?".
+  if (dateQuery && hasDataIntent) {
+    if (!visibleDatedMoi.length && !visibleDatedGold.length) {
+      return { intent: "date_empty", answer_ta: `${dateQuery.label}: எந்த மொய்யும் நகையும் இல்லை.`, matches: [] };
+    }
+    const parts: string[] = [];
+    if (visibleDatedMoi.length) parts.push(`மொய்: ${summarizeRows(visibleDatedMoi, "moi")}`);
+    if (visibleDatedGold.length) parts.push(`நகை: ${summarizeRows(visibleDatedGold, "gold")}`);
+    return { intent: "date", answer_ta: `${dateQuery.label}: ${parts.join(" ")}`, matches: [...visibleDatedMoi, ...visibleDatedGold] };
+  }
+
+  // 6) Explicit name/phone search. Arbitrary unknown questions fall through to
+  // the honest unknown response instead of returning a fuzzy, misleading match.
+  if (asksSearch) {
+    const stopwords = new Set(["thedu", "find", "search", "about", "person", "phone", "பற்றி", "தேடு", "பெயர்", "மொய்", "நகை", "gold", "nagai", "evlo", "எவ்வளவு"]);
+    const tokens = text.split(" ").filter((token) => token.length >= 2 && !stopwords.has(token)).slice(0, 3);
+    if (tokens.length) {
+      const matchesRows = (rows: any[]) => rows.filter((row) => {
+        const haystack = `${voiceNormalize(row.person)} ${personKey(row.person)} ${voiceNormalize(row.phone)}`;
+        return tokens.some((token) => haystack.includes(token));
+      });
+      const searchMoi = matchesRows(includeMoi ? moiRows : []);
+      const searchGold = matchesRows(includeGold ? goldRows : []);
+      if (searchMoi.length || searchGold.length) {
+        const parts: string[] = [];
+        if (searchMoi.length) parts.push(`மொய்: ${summarizeRows(searchMoi, "moi")}`);
+        if (searchGold.length) parts.push(`நகை: ${summarizeRows(searchGold, "gold")}`);
+        return { intent: "search", answer_ta: parts.join(" "), matches: [...searchMoi, ...searchGold] };
+      }
+      return { intent: "search_empty", answer_ta: `“${tokens.join(" ")}” பற்றி எந்த மொய்யும் நகையும் இல்லை.`, matches: [] };
+    }
+  }
+
+  return unknown();
 };
 
 // ---------------------------------------------------------------------------
 // Route handler
 // ---------------------------------------------------------------------------
+
+const cleanVoiceSettings = (raw: any) => {
+  const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const language = (value: any, fallback: string) => ["ta-IN", "en-IN", "en-US", "en-GB"].includes(String(value)) ? String(value) : fallback;
+  const bounded = (value: any, fallback: number, min: number, max: number) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+  };
+  return {
+    inputLanguage: language(input.inputLanguage, "ta-IN"),
+    language: language(input.language, "ta-IN"),
+    voiceURI: String(input.voiceURI ?? "").slice(0, 300),
+    rate: bounded(input.rate, 0.95, 0.5, 2),
+    volume: bounded(input.volume, 1, 0, 1),
+    script: String(input.script ?? "").slice(0, 20000),
+    pronunciationTerms: (Array.isArray(input.pronunciationTerms) ? input.pronunciationTerms : []).slice(0, 500).map((term: any, index: number) => ({
+      id: String(term?.id ?? `term-${index + 1}`).slice(0, 120),
+      script: String(term?.script ?? "").slice(0, 500),
+      pronunciation: String(term?.pronunciation ?? "").slice(0, 500),
+      enabled: term?.enabled !== false
+    }))
+  };
+};
 
 export const moiRoute = async (request: Request, env: any, parts: string[], method: string, url: URL, user: any): Promise<Response> => {
   // Guest accounts never touch moi data.
@@ -596,23 +916,58 @@ export const moiRoute = async (request: Request, env: any, parts: string[], meth
 
   const sub = parts[2];
 
+  // ---- per-account voice agent settings ------------------------------------
+  if (sub === "voice-settings") {
+    if (method === "GET") {
+      const row = await first(env.DB, "SELECT config_json,updated_at FROM moi_voice_settings WHERE user_id=?", user.id);
+      let settings = null;
+      if (row) {
+        try { settings = cleanVoiceSettings(JSON.parse(String(row.config_json ?? "{}"))); } catch { settings = null; }
+      }
+      return secure(json({ settings, updated_at: row?.updated_at ?? null }));
+    }
+    if (method === "PUT" || method === "POST") {
+      const data = await bodyOf(request);
+      const raw = data.settings ?? data.config ?? data;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return secure(fail("Voice settings must be an object", 422));
+      const settings = cleanVoiceSettings(raw);
+      await run(
+        env.DB,
+        "INSERT OR REPLACE INTO moi_voice_settings (user_id,config_json,updated_at) VALUES (?,?,?)",
+        user.id,
+        JSON.stringify(settings),
+        stamp()
+      );
+      await auditMoi(request, env, user, "moi.voice_settings.update", "voice-settings");
+      return secure(json({ settings, updated_at: stamp() }));
+    }
+    return secure(fail("Not found", 404));
+  }
+
   // ---- summary -------------------------------------------------------------
   if (sub === "summary" && method === "GET") {
-    const rows = await all(env.DB, "SELECT direction,status,amount,returned_amount FROM moi_entries WHERE user_id=?", user.id);
-    const bucket = (direction: string) => {
-      const list = rows.filter((r: any) => r.direction === direction && r.status === "pending");
-      return {
-        count: list.length,
-        total: list.reduce((s: number, r: any) => s + Math.max(0, Number(r.amount) - Number(r.returned_amount)), 0)
-      };
-    };
-    const settled = rows.filter((r: any) => r.status === "settled");
+    // One aggregate query instead of shipping every row to the worker and
+    // reducing it in JS: the ledger can hold thousands of entries, and the
+    // summary only ever needs six numbers.
+    const row: any = await first(
+      env.DB,
+      `SELECT
+         COALESCE(SUM(CASE WHEN direction='received' AND status='pending' AND amount > returned_amount THEN amount - returned_amount ELSE 0 END), 0) AS owed_total,
+         SUM(CASE WHEN direction='received' AND status='pending' THEN 1 ELSE 0 END) AS owed_count,
+         COALESCE(SUM(CASE WHEN direction='given' AND status='pending' AND amount > returned_amount THEN amount - returned_amount ELSE 0 END), 0) AS receivable_total,
+         SUM(CASE WHEN direction='given' AND status='pending' THEN 1 ELSE 0 END) AS receivable_count,
+         SUM(CASE WHEN status='settled' THEN 1 ELSE 0 END) AS settled_count,
+         COALESCE(SUM(CASE WHEN status='settled' THEN amount ELSE 0 END), 0) AS settled_total,
+         COUNT(*) AS entries_count
+       FROM moi_entries WHERE user_id=?`,
+      user.id
+    ) ?? {};
     return secure(json({
-      owed: bucket("received"),
-      receivable: bucket("given"),
-      settled_count: settled.length,
-      settled_total: settled.reduce((s: number, r: any) => s + Number(r.amount), 0),
-      entries_count: rows.length
+      owed: { count: Number(row.owed_count) || 0, total: Number(row.owed_total) || 0 },
+      receivable: { count: Number(row.receivable_count) || 0, total: Number(row.receivable_total) || 0 },
+      settled_count: Number(row.settled_count) || 0,
+      settled_total: Number(row.settled_total) || 0,
+      entries_count: Number(row.entries_count) || 0
     }));
   }
 
@@ -765,21 +1120,27 @@ export const moiRoute = async (request: Request, env: any, parts: string[], meth
   // ---- gold (nagai) entries ----------------------------------------------------
   if (sub === "gold") {
     if (parts[3] === "summary" && method === "GET") {
-      const rows = await all(env.DB, "SELECT direction,status,grams,returned_grams FROM gold_entries WHERE user_id=?", user.id);
-      const bucket = (direction: string) => {
-        const list = rows.filter((r: any) => r.direction === direction && r.status === "pending");
-        return {
-          count: list.length,
-          total: Math.round(list.reduce((s: number, r: any) => s + Math.max(0, Number(r.grams) - Number(r.returned_grams)), 0) * 100) / 100
-        };
-      };
-      const settled = rows.filter((r: any) => r.status === "settled");
+      // Aggregated in D1 so the gold ledger is never shipped row-by-row just
+      // to be totalled in JavaScript.
+      const row: any = await first(
+        env.DB,
+        `SELECT
+           COALESCE(ROUND(SUM(CASE WHEN direction='received' AND status='pending' AND grams > returned_grams THEN grams - returned_grams ELSE 0 END), 2), 0) AS owed_total,
+           SUM(CASE WHEN direction='received' AND status='pending' THEN 1 ELSE 0 END) AS owed_count,
+           COALESCE(ROUND(SUM(CASE WHEN direction='given' AND status='pending' AND grams > returned_grams THEN grams - returned_grams ELSE 0 END), 2), 0) AS receivable_total,
+           SUM(CASE WHEN direction='given' AND status='pending' THEN 1 ELSE 0 END) AS receivable_count,
+           SUM(CASE WHEN status='settled' THEN 1 ELSE 0 END) AS settled_count,
+           COALESCE(ROUND(SUM(CASE WHEN status='settled' THEN grams ELSE 0 END), 2), 0) AS settled_total,
+           COUNT(*) AS entries_count
+         FROM gold_entries WHERE user_id=?`,
+        user.id
+      ) ?? {};
       return secure(json({
-        owed: bucket("received"),
-        receivable: bucket("given"),
-        settled_count: settled.length,
-        settled_total: Math.round(settled.reduce((s: number, r: any) => s + Number(r.grams), 0) * 100) / 100,
-        entries_count: rows.length
+        owed: { count: Number(row.owed_count) || 0, total: Number(row.owed_total) || 0 },
+        receivable: { count: Number(row.receivable_count) || 0, total: Number(row.receivable_total) || 0 },
+        settled_count: Number(row.settled_count) || 0,
+        settled_total: Number(row.settled_total) || 0,
+        entries_count: Number(row.entries_count) || 0
       }));
     }
 

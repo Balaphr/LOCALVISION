@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Camera } from "../types/camera";
 import type { EventItem } from "../types/operations";
 import { operationsApi } from "../services/api";
+import { usePolling } from "../hooks/usePolling";
 
 export function AICenter({ cameras }: { cameras: Camera[] }) {
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -9,16 +10,17 @@ export function AICenter({ cameras }: { cameras: Camera[] }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    const load = () => operationsApi.events({ page_size: 100 })
-      .then(result => { if (active) setEvents(result.items); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not load AI events"); })
-      .finally(() => { if (active) setLoading(false); });
-    void load();
-    const timer = window.setInterval(() => void load(), 10000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
+  const load = async () => {
+    try {
+      setEvents((await operationsApi.events({ page_size: 100 })).items);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load AI events");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  usePolling(() => void load(), 10000, []);
 
   const filtered = useMemo(() => events.filter(event => !filter || `${event.object_name ?? ""} ${event.kind} ${event.description ?? ""}`.toLowerCase().includes(filter.toLowerCase())), [events, filter]);
 

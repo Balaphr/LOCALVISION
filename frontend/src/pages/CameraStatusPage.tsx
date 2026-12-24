@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Camera } from "../types/camera";
 import { operationsApi } from "../services/api";
+import { usePolling } from "../hooks/usePolling";
 
 export function CameraStatusPage({ cameras }: { cameras: Camera[] }) {
   const [data, setData] = useState<any>(null);
@@ -19,11 +20,7 @@ export function CameraStatusPage({ cameras }: { cameras: Camera[] }) {
     }
   };
 
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
-  }, []);
+  usePolling(() => void load(), 5000, []);
 
   const formatBytes = (value: number) => value >= 1073741824 ? `${(value / 1073741824).toFixed(2)} GB` : value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB` : `${Math.round(value / 1024)} KB`;
 

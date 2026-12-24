@@ -23,13 +23,16 @@ import { SharingPage } from "./pages/SharingPage";
 import { StoragePage } from "./pages/StoragePage";
 import { UsersPage } from "./pages/UsersPage";
 import { MoiBookPage } from "./pages/MoiBookPage";
+import { LoginPage } from "./pages/LoginPage";
 import type { User } from "./types/auth";
 import { useRealtime } from "./hooks/useRealtime";
 import type { RealtimeMessage } from "./hooks/useRealtime";
 import "./styles.css";
+import "./moiBookTheme.css";
 
 const labels: Record<string, [string, string]> = { live: ["Live View", "Low-latency playback is provided by the configured media gateway."], events: ["Events", "Review local AI and system events."], alerts: ["Alerts", "Review and configure optional notification providers."], storage: ["Storage", "Review local volume and retention health."], users: ["Users", "Manage users and roles."], integrations: ["API Integrations", "Configure optional encrypted webhook integrations."], settings: ["Settings", "Configure LocalVision runtime settings."], system: ["System", "Review service and host health."] };
 const roleRank: Record<string, number> = { viewer: 1, operator: 2, admin: 3 };
+const isMoiPath = () => window.location.pathname.replace(/\/+$/, "").endsWith("/moibook");
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -37,9 +40,9 @@ export default function App() {
   const [showLanding, setShowLanding] = useState(true);
   const [page, setPage] = useState<string>(() => {
     // balasoftware.in/moibook lands straight on the Moi Book workspace.
-    if (window.location.pathname.replace(/\/+$/, "").endsWith("/moibook")) return "moi";
+    if (isMoiPath()) return "moi";
     const persisted = localStorage.getItem("page");
-    return persisted && persisted !== "driveself" ? String(persisted) : "dashboard";
+    return persisted && persisted !== "driveself" && persisted !== "moi" ? String(persisted) : "dashboard";
   });
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [formOpen, setFormOpen] = useState(false);
@@ -72,7 +75,7 @@ export default function App() {
     if (message.type === "detection") setDetections(current => [message, ...current].slice(0, 16));
     if (["alert", "storage_warning", "recording_error"].includes(message.type)) setNotice(String(message.message ?? message.type).replaceAll("_", " "));
   }, []);
-  useRealtime(handleRealtime);
+  useRealtime(handleRealtime, { enabled: Boolean(user), maxAttempts: 10 });
 
   const refresh = async () => {
     try {
@@ -122,11 +125,21 @@ export default function App() {
     }
   };
 
-  if (authLoading) return <div className="loading-screen">Checking secure session…</div>;
-  if (showLanding || !user) return <LandingPage onAuthenticated={nextUser => { setUser(nextUser); setPage("dashboard"); setShowLanding(false); }} />;
+  const completeLogin = (nextUser: User) => {
+    setUser(nextUser);
+    setShowLanding(false);
+    setPage(isMoiPath() ? "moi" : "dashboard");
+  };
 
-  const content = page === "moi" ? <MoiBookPage />
-    : page === "dashboard" ? <Dashboard cameras={cameras} user={user} />
+  if (authLoading) return <div className={`loading-screen${isMoiPath() ? " moi-loading-screen" : ""}`}>Checking secure session…</div>;
+  // A direct Moi Book visit must ask for a session instead of reloading the
+  // public gateway forever. After login, return to the Moi Book workspace.
+  if (!user && isMoiPath()) return <LoginPage variant="moi" onAuthenticated={completeLogin} />;
+  if (showLanding || !user) return <LandingPage onAuthenticated={completeLogin} />;
+  // Moi Book is a separate project/workspace, not part of the LocalVision AI shell.
+  if (isMoiPath()) return <MoiBookPage user={user} />;
+
+  const content = page === "dashboard" ? <Dashboard cameras={cameras} user={user} />
     : page === "remote" ? <RemoteDeskPage cameras={cameras} onNavigate={setPage} />
     : page === "live" ? <LivePage cameras={cameras} detections={detections} />
     : page === "cameras" ? <CamerasPage cameras={cameras} canWrite={canWrite} onAdd={() => { if (!canWrite) return denyWrite(); setEditing(null); setFormOpen(true); }} onEdit={camera => { if (!canWrite) return denyWrite(); setEditing(camera); setFormOpen(true); }} onDelete={remove} />

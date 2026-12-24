@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { adminMonitoringApi, monitoringApi } from "../services/api";
+import { usePolling } from "../hooks/usePolling";
 import type { Role } from "../types/auth";
 import type { Metrics } from "../types/operations";
 import type { MonitoringFilters, MonitoringOverview, MonitoringUserDetail } from "../types/monitoring";
@@ -77,12 +78,7 @@ export function SystemPage({ role }: Props) {
     }
   }, [filters, role]);
 
-  useEffect(() => {
-    if (role !== "admin") return;
-    void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
-  }, [load, role]);
+  usePolling(() => void load(), 5000, [load, role]);
 
   useEffect(() => () => { busy.current = false; }, []);
 

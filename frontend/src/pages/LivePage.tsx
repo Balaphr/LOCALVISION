@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Camera, CameraStatus } from "../types/camera";
 import type { RealtimeMessage } from "../hooks/useRealtime";
 import { cameraApi } from "../services/api";
+import { usePolling } from "../hooks/usePolling";
 
 const layoutOptions = [0, 1, 2, 3, 4];
 
@@ -55,7 +56,6 @@ export function LivePage({ cameras, detections }: Props) {
   const [recordings, setRecordings] = useState<Record<number, RecordingState>>({});
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [playStates, setPlayStates] = useState<Record<number, "idle" | "playing" | "stalled" | "error">>({});
-  const timer = useRef<number | null>(null);
   const visible = useMemo(() => cameras.filter(camera => camera.enabled), [cameras]);
   const columns = layout || Math.min(visible.length || 1, Math.max(1, Math.ceil(Math.sqrt(visible.length || 1))));
 
@@ -86,13 +86,7 @@ export function LivePage({ cameras, detections }: Props) {
     if (visible.length && !visible.some(camera => camera.id === selected)) setSelected(visible[0].id);
   }, [visible, selected]);
 
-  useEffect(() => {
-    void refresh();
-    timer.current = window.setInterval(() => void refresh(), 5000);
-    return () => {
-      if (timer.current !== null) window.clearInterval(timer.current);
-    };
-  }, [refresh]);
+  usePolling(() => void refresh(), 5000, [refresh]);
 
   const controlRecording = async (id: number, start: boolean) => {
     setBusy(previous => ({ ...previous, [id]: true }));

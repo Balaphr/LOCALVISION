@@ -1,4 +1,5 @@
 import type { GoldEntry, GoldEntryInput, GoldSummary, MoiAskResult, MoiEntry, MoiEntryInput, MoiEvent, MoiScannedEntry, MoiSummary } from "../types/moi";
+import type { MoiVoiceAgentConfig } from "../types/moiVoice";
 
 const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
   const headers = new Headers(options?.headers);
@@ -29,7 +30,9 @@ export const moiApi = {
     request<MoiEvent>("/api/moi/events", { method: "POST", body: JSON.stringify(input) }),
   removeEvent: (id: number) => request<void>(`/api/moi/events/${id}`, { method: "DELETE" }),
   ask: (question: string) => request<MoiAskResult>("/api/moi/ask", { method: "POST", body: JSON.stringify({ question }) }),
-  parseScan: (text: string) => request<{ entries: MoiScannedEntry[]; count: number }>("/api/moi/scan/parse", { method: "POST", body: JSON.stringify({ text }) })
+  parseScan: (text: string) => request<{ entries: MoiScannedEntry[]; count: number }>("/api/moi/scan/parse", { method: "POST", body: JSON.stringify({ text }) }),
+  voiceSettings: () => request<{ settings: MoiVoiceAgentConfig | null }>("/api/moi/voice-settings"),
+  saveVoiceSettings: (settings: MoiVoiceAgentConfig) => request<{ settings: MoiVoiceAgentConfig }>("/api/moi/voice-settings", { method: "PUT", body: JSON.stringify({ settings }) })
 };
 
 export const goldApi = {

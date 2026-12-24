@@ -304,3 +304,11 @@ CREATE TABLE IF NOT EXISTS gold_entries (
 CREATE INDEX IF NOT EXISTS idx_gold_entries_user_direction ON gold_entries(user_id, direction, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_gold_entries_user_person ON gold_entries(user_id, person);
 CREATE INDEX IF NOT EXISTS idx_gold_entries_user_event ON gold_entries(user_id, event_id);
+
+-- Per-account Moi Book voice agent settings: TTS script and pronunciation terms.
+CREATE TABLE IF NOT EXISTS moi_voice_settings (
+  user_id INTEGER PRIMARY KEY,
+  config_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
